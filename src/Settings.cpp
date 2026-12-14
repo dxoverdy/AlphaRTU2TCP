@@ -1,0 +1,75 @@
+#include "Settings.h"
+
+#include <Preferences.h>
+
+#include "config.h"
+#include "Log.h"
+
+namespace
+{
+	Settings current;
+	Preferences prefs;
+	const char* NAMESPACE = "a2m";
+
+	template <typename T>
+	T clampValue(T value, T low, T high)
+	{
+		return value < low ? low : (value > high ? high : value);
+	}
+
+	void validate(Settings& s)
+	{
+		s.maxWatts = clampValue<uint16_t>(s.maxWatts, 100, static_cast<uint16_t>(ABSOLUTE_MAX_WATTS));
+		s.chargeWatts = clampValue<uint16_t>(s.chargeWatts, settings::MIN_WATTS, s.maxWatts);
+		s.dischargeWatts = clampValue<uint16_t>(s.dischargeWatts, settings::MIN_WATTS, s.maxWatts);
+		s.chargeMinutes = clampValue<uint16_t>(s.chargeMinutes, 1, settings::MAX_DURATION_MINUTES);
+		s.dischargeMinutes = clampValue<uint16_t>(s.dischargeMinutes, 1, settings::MAX_DURATION_MINUTES);
+		s.chargeSoc = clampValue<uint8_t>(s.chargeSoc, 0, 100);
+		s.dischargeSoc = clampValue<uint8_t>(s.dischargeSoc, 0, 100);
+		if (s.screenTimeoutSeconds != 0)
+		{
+			s.screenTimeoutSeconds = clampValue<uint16_t>(s.screenTimeoutSeconds, 10, 3600);
+		}
+	}
+}
+
+namespace settings
+{
+	void begin()
+	{
+		prefs.begin(NAMESPACE, false);
+		const Settings defaults;
+		current.chargeWatts = prefs.getUShort("chgW", defaults.chargeWatts);
+		current.chargeMinutes = prefs.getUShort("chgMin", defaults.chargeMinutes);
+		current.chargeSoc = prefs.getUChar("chgSoc", defaults.chargeSoc);
+		current.dischargeWatts = prefs.getUShort("disW", defaults.dischargeWatts);
+		current.dischargeMinutes = prefs.getUShort("disMin", defaults.dischargeMinutes);
+		current.dischargeSoc = prefs.getUChar("disSoc", defaults.dischargeSoc);
+		current.maxWatts = prefs.getUShort("maxW", defaults.maxWatts);
+		current.screenTimeoutSeconds = prefs.getUShort("scrTo", defaults.screenTimeoutSeconds);
+		validate(current);
+		LOGF("Settings: charge %uW %umin %u%%, discharge %uW %umin %u%%, max %uW, screen %us",
+			 current.chargeWatts, current.chargeMinutes, current.chargeSoc, current.dischargeWatts,
+			 current.dischargeMinutes, current.dischargeSoc, current.maxWatts, current.screenTimeoutSeconds);
+	}
+
+	Settings& get()
+	{
+		return current;
+	}
+
+	void save()
+	{
+		validate(current);
+		// Preferences only writes to flash when a value actually changes.
+		prefs.putUShort("chgW", current.chargeWatts);
+		prefs.putUShort("chgMin", current.chargeMinutes);
+		prefs.putUChar("chgSoc", current.chargeSoc);
+		prefs.putUShort("disW", current.dischargeWatts);
+		prefs.putUShort("disMin", current.dischargeMinutes);
+		prefs.putUChar("disSoc", current.dischargeSoc);
+		prefs.putUShort("maxW", current.maxWatts);
+		prefs.putUShort("scrTo", current.screenTimeoutSeconds);
+		LOGF("Settings saved");
+	}
+}

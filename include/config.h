@@ -1,0 +1,103 @@
+/*
+config.h - user-tunable settings for AlphaRTU2TCP.
+
+Credentials live in secrets.h (copy secrets.h.example).  GPIOs live in pins.h.
+*/
+#pragma once
+
+#include <stdint.h>
+
+// Firmware version, shown on the display and in the boot log.
+#define FW_VERSION "v0.1.0"
+
+// Network hostname and mDNS name for OTA updates (<DEVICE_NAME>.local).
+#define DEVICE_NAME "AlphaRTU2TCP"
+
+// ---------------------------------------------------------------------------------------------
+// Inverter (RS485 / Modbus RTU)
+// ---------------------------------------------------------------------------------------------
+
+// Modbus slave address. 0x55 (85) is the AlphaESS default.
+#define ALPHA_SLAVE_ID 0x55
+
+// Fixed baud rate, or 0 to try the common rates on boot until the inverter answers.
+// Known defaults: SMILE5 / SMILE-B3 / SMILE-T10 9600, Storion T30 19200.
+constexpr uint32_t ALPHA_BAUD_RATE = 0;
+
+// Minimum gap between Modbus commands.  AlphaESS's V1.23 register document asks for more than
+// 300ms ("Befehlsintervall > 300 ms"), but many systems (e.g. SMILE-B3) answer happily without
+// it.  0 = no pacing.  If you see sporadic NO-RSP, try 300.
+constexpr uint32_t RS485_MIN_COMMAND_INTERVAL_MS = 0;
+
+// How long to wait for each byte of a reply.  AlphaESS: response time < 300ms.
+constexpr uint32_t RS485_BYTE_TIMEOUT_MS = 400;
+
+// Register values are reused for this long, shared by the front panel and every Modbus TCP
+// client, so the RS485 link isn't asked the same thing repeatedly.  AlphaESS's own systems
+// refresh at most every 10 seconds.  0 = no caching.
+constexpr uint32_t REGISTER_CACHE_SECONDS = 10;
+
+// ---------------------------------------------------------------------------------------------
+// Ethernet bridge (W5500)
+// ---------------------------------------------------------------------------------------------
+// The W5500 faces the inverter's LAN port.  AlphaRTU2TCP acts as a small router: it hands the
+// inverter an address on a private subnet by DHCP and NATs its traffic out over WiFi, so the
+// inverter keeps reaching the AlphaESS cloud without a cable back to the house.
+// Set false if you have no W5500 - everything else works without it.
+constexpr bool ENABLE_ETHERNET_BRIDGE = true;
+// Private subnet on the inverter side.  Must not overlap your home network.
+#define BRIDGE_IP       192, 168, 50, 1
+#define BRIDGE_NETMASK  255, 255, 255, 0
+// DNS offered to the inverter.  0,0,0,0 = pass on whatever DNS server your router gave us.
+#define BRIDGE_DNS      0, 0, 0, 0
+#define BRIDGE_FALLBACK_DNS 1, 1, 1, 1
+// SPI clock for the W5500.  Lower it if you see Ethernet errors with long wires on a protoboard.
+constexpr uint8_t W5500_SPI_MHZ = 16;
+
+// ---------------------------------------------------------------------------------------------
+// Modbus TCP on port 502 of AlphaRTU2TCP's WiFi address
+// ---------------------------------------------------------------------------------------------
+//   automatic    Serve Modbus TCP ourselves (translated to RS485) from boot.  Whenever the inverter
+//                gets an Ethernet address, check whether it has its own Modbus TCP server; if it
+//                does, stop ours and forward port 502 straight to it (and fall back if it stops).
+//   gatewayOnly  Always translate to RS485 (never forward).
+//   forwardOnly  Always forward to the inverter's own server (needs the Ethernet bridge).
+//   off          Nothing on port 502.
+enum class ModbusTcpMode { automatic, gatewayOnly, forwardOnly, off };
+constexpr ModbusTcpMode MODBUS_TCP_MODE = ModbusTcpMode::automatic;
+constexpr uint16_t MODBUS_TCP_PORT = 502;
+// Anything on your network can use port 502.  Writes (functions 6 and 16) change inverter
+// settings - set false to make the gateway read-only.
+constexpr bool MODBUS_TCP_ALLOW_WRITES = true;
+constexpr uint8_t MODBUS_TCP_MAX_CLIENTS = 2;
+
+// ---------------------------------------------------------------------------------------------
+// Front panel
+// ---------------------------------------------------------------------------------------------
+constexpr bool ENABLE_BUTTONS = true;
+// Upper limit for any charge/discharge power (protocol maximum 32000).  The everyday maximum
+// is a setting in the on-screen menu, stored in flash.
+constexpr uint32_t ABSOLUTE_MAX_WATTS = 32000;
+
+// ---------------------------------------------------------------------------------------------
+// Resilience
+// ---------------------------------------------------------------------------------------------
+
+// Restart the device every N hours, or 0 to never.  Uses 64-bit uptime so any value works.
+constexpr uint32_t FORCE_RESTART_HOURS = 0;
+
+// Restart if WiFi has been down this long (0 = never).  Reconnection is otherwise automatic.
+constexpr uint32_t WIFI_DOWN_RESTART_MINUTES = 30;
+
+// If the firmware crashes this many times in a row shortly after boot, start in safe mode:
+// WiFi + OTA only, so a bad build can be replaced without a USB cable.
+constexpr uint8_t SAFE_MODE_CRASH_THRESHOLD = 3;
+// Uptime after which a boot is considered good and the crash counter is cleared.
+constexpr uint32_t SAFE_MODE_STABLE_SECONDS = 60;
+
+// ---------------------------------------------------------------------------------------------
+// Diagnostics (serial output at 115200 baud)
+// ---------------------------------------------------------------------------------------------
+#define RTU_DEBUG                 // General progress and errors
+//#define RTU_DEBUG_LEVEL2        // Verbose tracing
+//#define RTU_DEBUG_TX_RX         // Hex dump of every Modbus RTU frame sent and received

@@ -1,0 +1,149 @@
+# AlphaRTU2TCP
+## Modbus TCP, a cloud bridge and a front panel for AlphaESS inverters - from one small box at the inverter
+
+AlphaRTU2TCP sits next to an AlphaESS inverter and needs no cables back to the house:
+
+- **Modbus TCP over WiFi.** The inverter's RS485 (Modbus RTU) port becomes Modbus TCP on port 502, so Home Assistant, evcc, Node-RED or any Modbus client can read and control it over WiFi.  If the inverter already has its own Modbus TCP server, AlphaRTU2TCP finds it and forwards to it instead.
+- **Keeps the AlphaESS cloud connected.** An optional W5500 Ethernet module plugs into the inverter's LAN port; AlphaRTU2TCP routes that traffic out over WiFi, so the inverter keeps reporting to AlphaESS (useful for battery warranty) without a network cable.
+- **Front panel.** An optional 1.3" OLED and navigation joystick show battery charge, battery / grid / solar / house power and mode, and let you force charge or discharge at the box - handy for inverters such as the SMILE-B3 that have no display of their own.
+- **Powered by the inverter** from the DB9 port where AlphaESS's WiFi dongle normally plugs in.
+- **Over-the-air firmware updates** after the first USB flash, with a safe mode if a bad build keeps crashing.
+
+The Ethernet bridge, display and buttons are all optional.  The minimum is an ESP32 and an RS485 module.
+
+> **Looking for MQTT?** [Alpha2MQTT](https://github.com/dxoverdy/Alpha2MQTT) is the sister project: it reads the inverter itself and publishes friendly, named, scaled values over MQTT.  AlphaRTU2TCP instead passes Modbus straight through and leaves the register map to tools built for it.  It grew out of Alpha2MQTT and shares its RS485 groundwork.
+
+Developed against a SMILE-B3.  Other AlphaESS models with RS485 Modbus (SMILE5, SMILE-T10, Storion T30, SMILE-B3-PLUS...) should work.  **Not yet tested on hardware - early development.**
+
+---
+
+# Using Modbus TCP
+Point your Modbus client at **AlphaRTU2TCP's IP address, port 502, slave / unit id 85**.
+
+For Home Assistant, [ha-alphaess-modbus](https://github.com/ramonvanraaij/ha-alphaess-modbus) provides AlphaESS sensors, dashboards and dispatch automations over Modbus TCP, including a SMILE-B3 variant for that model's different scaling.
+
+How it works:
+1. From boot, AlphaRTU2TCP runs its own Modbus TCP server and answers each request over RS485.  This works with or without the Ethernet bridge.
+2. Whenever the inverter gets an address on the Ethernet bridge, AlphaRTU2TCP checks whether it answers Modbus TCP itself (with a real register read).  If it does, AlphaRTU2TCP stops its own server and forwards port 502 to the inverter.  If that later stops working, it goes back to answering itself.
+
+The front panel's Network page shows `gateway` (answering over RS485) or `inverter` (forwarded).
+
+**Supported functions:** 03 read holding registers (up to 125 at a time), 06 write single register, 16 write multiple registers - the ones in AlphaESS's documentation.  Others get exception 01.  If the inverter doesn't answer, the client gets exception 0B; while AlphaRTU2TCP is still looking for the inverter, 0A.
+
+**The RS485 link is slow compared to a network.** Each request takes tens to hundreds of milliseconds, and requests from every client and the front panel are queued one at a time.  To help:
+- **Register values are cached for 10 seconds** (AlphaESS's own systems refresh at most every 10s), shared by all clients and the front panel, so asking for the same registers again within 10s costs nothing.  Writes always go to the inverter and clear the written registers from the cache.  `REGISTER_CACHE_SECONDS` in `include/config.h`.
+- **Read in blocks and poll every 10s or slower.** One request for 20 registers is far quicker than 20 requests for one.
+- **Pacing:** AlphaESS's V1.23 register document asks for more than 300ms between commands.  Many systems don't need it, so it's off by default; if you see sporadic `NO-RSP` errors, set `RS485_MIN_COMMAND_INTERVAL_MS` to 300.
+
+**Security:** anything on your network can use port 502, and writes change inverter settings.  Set `MODBUS_TCP_ALLOW_WRITES` to false for read-only.
+
+# Force charge and discharge
+From the front panel (or by writing the registers yourself over Modbus TCP), AlphaRTU2TCP uses the inverter's **dispatch** function, as defined in AlphaESS's *Modbus/Server API Guide* (dispatch, V1.0 EN, 2022-11-11): nine registers written together in one request.
+
+| Register | Meaning | Value |
+|---|---|---|
+| 0x0880 | Status | 1 = dispatch on, 0 = off |
+| 0x0881-0x0882 | Active power (32 bit) | 32000 + watts to discharge, 32000 - watts to charge |
+| 0x0883-0x0884 | Reactive power (32 bit) | 0 |
+| 0x0885 | Mode | 2 = state of charge control |
+| 0x0886 | SOC to stop | SOC / 0.4, so 250 = 100% (measured nearer 0.392%/bit on a SMILE-B3) |
+| 0x0887-0x0888 | Time (32 bit) | seconds, after which the inverter takes back control |
+
+Write all nine at once: a SMILE-B3 has been reported to ignore dispatch values written while dispatch is off.  Writing 0 to 0x0880 stops dispatch.
+
+# Front Panel
+The screen turns off after 2 minutes without a key press (configurable).  **Any key wakes it** - that first press does nothing else, so you can't trigger anything by accident.
+
+| Screen | Keys |
+|---|---|
+| Status pages | LEFT / RIGHT: Overview, Network, System.  SET or MID: menu.  RST: screen off |
+| Menu | UP / DOWN: move.  SET, MID or RIGHT: select.  RST or LEFT: back |
+| Editing values | UP / DOWN: change (hold to speed up, then in jumps of 10 and 100).  LEFT / RIGHT: next field.  SET or MID: accept.  RST: cancel |
+| Confirm | SET or MID: go.  RST: back to editing |
+
+- **Overview:** mode (Normal / Force charge / Force discharge / Hold), state of charge with a bar, battery, grid, solar and house load power.
+- **Network:** WiFi signal and address, Modbus TCP state and clients, the inverter's Ethernet address.
+- **System:** firmware, uptime, RS485 baud rate, inverter serial number, cache hit rate.
+- **Menu:** Force charge / Force discharge (power, duration in hours:minutes, target SOC - pre-filled from your defaults, with a confirm screen before anything is sent), Stop (back to normal), Settings (default charge and discharge values, Max power, screen timeout, restart).  Settings are kept in flash and survive restarts and updates.
+
+The header shows a flashing asterisk (running), **W** (WiFi), **E** (Ethernet link to the inverter) and **T** (a Modbus TCP client is connected).
+
+# How To Build
+## Parts
+| Part | Notes |
+|---|---|
+| ESP32 DevKit V1, 30-pin (ESP-WROOM-32) | The DOIT-style board.  Other ESP32 boards work with changes to `include/pins.h` |
+| RS485 module | Auto-direction type, or MAX3485 / MAX485 with DE/RE |
+| W5500 Ethernet module | Optional.  Use its own RJ45 jack, which has the magnetics built in |
+| 1.3" 128x64 SH1106 I2C OLED, 4-pin | Optional |
+| 5-way navigation module with SET and RST buttons | Optional, plus two 10k resistors |
+| Buck converter (e.g. CA-1235) set to 3.3V | |
+| 500mA polyfuse, 470µF 10V capacitor | |
+| DB9 **male** solder connector + shell, 2-core cable | Power from the inverter |
+| RJ45 breakout | For the RS485 cable |
+
+## Power from the inverter
+The inverter's female DB9 (where the AlphaESS WiFi dongle plugs in), looking straight at it:
+- **Pin 5** (top left): ground
+- **Pin 9** (bottom left): about +5.9V while the inverter is on.  Measured at ~345mA load with only 0.1-0.2V sag.
+- Leave every other pin unconnected.
+
+```
+DB9 pin 9 (+5.9V) --[500mA polyfuse]--> buck IN+    buck OUT (3.3V) --+--> ESP32 3V3 pin
+DB9 pin 5 (GND)   --------------------> buck IN-    buck OUT-  -------|--> ESP32 GND
+                                                         470uF across 3.3V/GND near the ESP32
+3.3V also feeds the W5500, RS485 module and OLED
+```
+
+- **Use the buck converter, not VIN** - VIN goes through the board's linear regulator, which would turn about 1W into heat.
+- **Fit the fuse** - the inverter's supply is stiff, so a short in the box would draw a lot of current from it.
+- **Don't connect USB while powered from the inverter.**  After the first flash, updates are over WiFi.
+
+## Wiring
+The pins (in `include/pins.h`) avoid the ESP32's strapping pins (GPIO0, 2, 5, 12, 15 decide how it boots).  **Never connect anything with a pull-up to GPIO12** - the board won't start.
+
+| Device | Signal | ESP32 GPIO |
+|---|---|---|
+| RS485 module | RO / TXD | 16 (RX2) |
+| | DI / RXD | 17 (TX2) |
+| | DE + RE / EN (not used on auto-direction boards) | 33 |
+| OLED | SDA / SCL | 21 / 22 |
+| W5500 | SCK / MISO / MOSI | 18 / 19 / 23 |
+| | CS / INT / RST | 5 / 4 / 13 |
+| Navigation module | UP / DWN / LFT / RHT / MID | 32 / 25 / 26 / 27 / 14 |
+| | SET | 34 + 10k to 3.3V |
+| | RST (used as Back) | 35 + 10k to 3.3V |
+| | COM | GND |
+
+GPIO34 and 35 have no internal pull-up, hence the two resistors.  **Don't connect the navigation module's RST to the ESP32's EN pin.**  Mount the W5500 so its RJ45 jack is in the box wall and plug the inverter's LAN port straight in.
+
+## Connecting to the inverter
+The RS485 cable is a standard network cable.  On a SMILE-B3, pin 4 (blue) is B- and pin 5 (blue/white) is A+ - check with a meter (about 4.6V across the pair) as other models may differ.  Alpha2MQTT's README has the [full story](https://github.com/dxoverdy/Alpha2MQTT/tree/v1.27#connecting-to-your-alphaess).
+
+# Ethernet Bridge
+```
+Home WiFi  <--  AlphaRTU2TCP (WiFi, NAT)  <--  W5500  <--  inverter LAN port
+                192.168.50.1                                gets 192.168.50.2 by DHCP
+```
+Leave the inverter's network on DHCP (the default).  AlphaRTU2TCP gives it an address on its own private subnet and passes on your router's DNS server.  Change `BRIDGE_IP` in `include/config.h` if `192.168.50.x` is already used at home.  No W5500?  Set `ENABLE_ETHERNET_BRIDGE` to false - Modbus TCP works without it.
+
+# Flashing
+1. Install [VS Code](https://code.visualstudio.com/) and the **PlatformIO IDE** extension.  PlatformIO downloads the toolchain (Arduino core 3.3, via the pioarduino platform) and libraries on the first build; the first download is large.
+2. Copy `include/secrets.h.example` to `include/secrets.h` and fill in your WiFi details and an OTA password.  `secrets.h` is git-ignored.
+3. Review `include/config.h` (device name, baud rate, cache, pacing, bridge subnet, Modbus TCP mode).
+4. **First flash over USB** (inverter power disconnected): select the `esp32` environment and Upload, or `pio run -e esp32 -t upload`, then `pio device monitor` (115200 baud).
+5. **Afterwards, over WiFi:** `pio run -e esp32-ota -t upload` sends it to `AlphaRTU2TCP.local` using your OTA password.
+
+**Safe mode:** if new firmware crashes three times in a row soon after starting, AlphaRTU2TCP starts with only WiFi and OTA and the screen shows SAFE MODE.  Upload a fixed build as normal.
+
+# Troubleshooting
+- **Screen blank:** it sleeps after the timeout - press any key.  Otherwise check SDA/SCL; the serial log says `OLED not found` if it isn't answering.
+- **Board won't start after wiring:** check nothing is on GPIO12, and that GPIO2 / 15 aren't pulled high or low.
+- **Inverter offline / NO-RSP:** check A+/B- (swap them if unsure) and the slave id.  Sporadic NO-RSP: try `RS485_MIN_COMMAND_INTERVAL_MS = 300`.
+- **Ethernet "no Ethernet":** the W5500 didn't answer - check SCK/MISO/MOSI/CS and 3.3V, or lower `W5500_SPI_MHZ`.
+- **OTA fails:** check the device's IP on the Network page and try it as `upload_port`; `Authentication Failed` means `OTA_PASSWORD` differs from the running firmware's.
+
+# Licence and thanks
+GPL-3.0, as Alpha2MQTT - see `LICENSE.txt`.  (c) Daniel Young.
+
+Register details from AlphaESS's Modbus RTU register list (V1.23) and dispatch guide (V1.0).  Thanks to the AlphaESS DE team, and to the ha-alphaess-modbus and alphaess-modbus-controller projects for documenting dispatch behaviour on real systems.

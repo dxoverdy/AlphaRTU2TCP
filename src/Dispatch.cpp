@@ -1,0 +1,63 @@
+/*
+Dispatch.cpp - AlphaESS dispatch, as defined in their Modbus/Server API Guide (dispatch,
+V1.0 EN, 2022-11-11): nine registers from 0x0880 written in one function 0x10 request.
+
+	0x0880       Status          1 = on, 0 = off
+	0x0881-0882  Active power    32000 offset (32 bit): below charges, above discharges
+	0x0883-0884  Reactive power  0
+	0x0885       Mode            2 = state of charge control
+	0x0886       SOC to stop     SOC / 0.4 (250 = 100%)
+	0x0887-0888  Time            seconds (32 bit)
+*/
+#include "Dispatch.h"
+
+#include "Alpha.h"
+#include "AlphaBus.h"
+#include "Inverter.h"
+#include "Log.h"
+
+namespace
+{
+	dispatch::Result finish(ModbusResult r)
+	{
+		dispatch::Result result;
+		result.ok = r == ModbusResult::ok;
+		result.reason = modbusResultShort(r);
+		if (!result.ok)
+		{
+			LOGF("Dispatch write failed: %s", modbusResultName(r));
+		}
+		inverter::refreshSoon();
+		return result;
+	}
+}
+
+namespace dispatch
+{
+	Result start(Mode mode, uint32_t watts, uint8_t socPercent, uint32_t seconds)
+	{
+		const uint32_t power = mode == Mode::charge ? alpha::DISPATCH_POWER_OFFSET - watts : alpha::DISPATCH_POWER_OFFSET + watts;
+		uint32_t soc = static_cast<uint32_t>(socPercent / alpha::DISPATCH_SOC_PER_BIT + 0.5);
+		if (soc > 255) soc = 255;
+		LOGF("%s: %lu W until %u%% SOC for %lu s", mode == Mode::charge ? "Charge" : "Discharge",
+			 static_cast<unsigned long>(watts), socPercent, static_cast<unsigned long>(seconds));
+
+		const uint16_t block[alpha::DISPATCH_BLOCK_COUNT] = {
+			1,										// status: on
+			static_cast<uint16_t>(power >> 16),		// active power
+			static_cast<uint16_t>(power & 0xFFFF),
+			0, 0,									// reactive power
+			alpha::DISPATCH_MODE_SOC_CONTROL,		// mode 2
+			static_cast<uint16_t>(soc),				// SOC to stop
+			static_cast<uint16_t>(seconds >> 16),	// time
+			static_cast<uint16_t>(seconds & 0xFFFF),
+		};
+		return finish(bus::writeMultiple(alpha::DISPATCH_START, block, alpha::DISPATCH_BLOCK_COUNT));
+	}
+
+	Result stop()
+	{
+		const uint16_t off[] = { 0 };
+		return finish(bus::writeMultiple(alpha::DISPATCH_START, off, 1));
+	}
+}
