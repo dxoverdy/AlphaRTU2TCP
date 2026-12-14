@@ -5,7 +5,7 @@
 .vscode/launch.json
 .vscode/ipch
 
-# Local secrets - NEVER commit (template: include/secrets.h.example)
+# Local secrets - NEVER commit (template: include/secrets.h.example).  Also in include/.gitignore.
 include/secrets.h
 
 # macOS
