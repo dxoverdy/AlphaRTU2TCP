@@ -9,15 +9,16 @@ Serial.printf formats into its own appropriately sized buffer.
 
 #include <Arduino.h>
 #include "config.h"
+#include "NetLog.h"		// logPrintf: serial + network log
 
 #ifdef RTU_DEBUG
-#define LOGF(fmt, ...) Serial.printf(fmt "\r\n", ##__VA_ARGS__)
+#define LOGF(fmt, ...) logPrintf(fmt "\r\n", ##__VA_ARGS__)
 #else
 #define LOGF(fmt, ...) do {} while (0)
 #endif
 
 #ifdef RTU_DEBUG_LEVEL2
-#define LOGF2(fmt, ...) Serial.printf(fmt "\r\n", ##__VA_ARGS__)
+#define LOGF2(fmt, ...) logPrintf(fmt "\r\n", ##__VA_ARGS__)
 #else
 #define LOGF2(fmt, ...) do {} while (0)
 #endif

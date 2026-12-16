@@ -96,8 +96,14 @@ constexpr uint8_t SAFE_MODE_CRASH_THRESHOLD = 3;
 constexpr uint32_t SAFE_MODE_STABLE_SECONDS = 60;
 
 // ---------------------------------------------------------------------------------------------
-// Diagnostics (serial output at 115200 baud)
+// Diagnostics (serial output at 115200 baud, and over the network - see src/NetLog.h)
 // ---------------------------------------------------------------------------------------------
+// Log readable over WiFi: nc <DEVICE_NAME>.local 23.  Read-only.  The history (start-up messages
+// included) is sent first when you connect.
+constexpr bool ENABLE_NETWORK_LOG = true;
+constexpr uint16_t NETWORK_LOG_PORT = 23;
+constexpr size_t NETWORK_LOG_HISTORY_BYTES = 4096;
+
 #define RTU_DEBUG                 // General progress and errors
 //#define RTU_DEBUG_LEVEL2        // Verbose tracing
 //#define RTU_DEBUG_TX_RX         // Hex dump of every Modbus RTU frame sent and received

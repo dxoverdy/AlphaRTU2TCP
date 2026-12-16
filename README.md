@@ -138,7 +138,9 @@ Leave the inverter's network on DHCP (the default).  AlphaRTU2TCP gives it an ad
 2. Copy `include/secrets.h.example` to `include/secrets.h` and fill in your WiFi details and an OTA password.  `secrets.h` is git-ignored.
 3. Review `include/config.h` (device name, baud rate, cache, pacing, bridge subnet, Modbus TCP mode).
 4. **First flash over USB** (inverter power disconnected): select the `esp32` environment and Upload, or `pio run -e esp32 -t upload`, then `pio device monitor` (115200 baud).
-5. **Afterwards, over WiFi:** `pio run -e esp32-ota -t upload` sends it to `AlphaRTU2TCP.local` using your OTA password.
+5. **Afterwards, over WiFi:** `pio run -e esp32-ota -t upload` sends it to `AlphaRTU2TCP.local` using your OTA password.  If `.local` names don't work on your network, reserve an IP address for the device in your router, set it as `upload_port` under `[env:esp32-ota-ip]` in `platformio.ini`, and use `pio run -e esp32-ota-ip -t upload`.
+
+**Reading the log without a USB cable:** everything the serial monitor shows is also available over WiFi on port 23.  From a Mac or Linux terminal run `nc AlphaRTU2TCP.local 23` (or the IP address); on Windows use PuTTY in Raw mode.  You get the recent history first - including the start-up messages - then new lines as they happen.  Press Ctrl+C to leave.  It's read-only; set `ENABLE_NETWORK_LOG` to false in `include/config.h` to turn it off.  To see every RS485 frame, uncomment `RTU_DEBUG_TX_RX` in `include/config.h` and upload over WiFi.
 
 **Safe mode:** if new firmware crashes three times in a row soon after starting, AlphaRTU2TCP starts with only WiFi and OTA and the screen shows SAFE MODE.  Upload a fixed build as normal.
 

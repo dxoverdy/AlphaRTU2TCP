@@ -95,12 +95,19 @@ bool ModbusRtu::waitForByte()
 void ModbusRtu::dump(bool transmit, const uint8_t* frame, size_t length)
 {
 #ifdef RTU_DEBUG_TX_RX
-	Serial.print(transmit ? "Tx:" : "Rx:");
-	for (size_t i = 0; i < length; i++)
+	// One line, so it also reaches the network log intact.  256 bytes covers frames up to 83 bytes;
+	// longer ones are cut short with "...".
+	char line[256];
+	size_t used = snprintf(line, sizeof(line), "%s", transmit ? "Tx:" : "Rx:");
+	for (size_t i = 0; i < length && used + 8 < sizeof(line); i++)
 	{
-		Serial.printf(" %02X", frame[i]);
+		used += snprintf(line + used, sizeof(line) - used, " %02X", frame[i]);
 	}
-	Serial.println(length ? "" : " nothing");
+	if (used + 8 >= sizeof(line))
+	{
+		snprintf(line + used, sizeof(line) - used, " ...");
+	}
+	logPrintf("%s%s\r\n", line, length ? "" : " nothing");
 #else
 	(void)transmit;
 	(void)frame;

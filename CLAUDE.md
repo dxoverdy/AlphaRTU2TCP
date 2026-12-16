@@ -15,6 +15,10 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - One of Dan's 38-pin boards has a faulty 3.3V supply: it brownout-resets as soon as WiFi starts,
   even with a ten-line WiFi sketch and nothing attached.  `reset reason: brownout` looping at
   `WiFi: connecting` with good USB power = suspect the board.
+- OTA tested by name (`esp32-ota`) and by IP (`esp32-ota-ip`, Dan's router reserves 192.168.1.145).
+- Remote log: `nc AlphaRTU2TCP.local 23` (src/NetLog.cpp) - history first, then live.  Keep nc's
+  input open (an interactive terminal is fine): Arduino's `connected()` treats a half-closed socket
+  as gone, so `nc ... < /dev/null` only gets the banner.
 - Next: at the inverter.  Bridge log lines start `Bridge:`, gateway lines `Modbus TCP:`.
 
 ## Where it came from

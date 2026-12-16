@@ -31,6 +31,7 @@ Module map:
 #include "Inverter.h"
 #include "Log.h"
 #include "ModbusTcp.h"
+#include "NetLog.h"
 #include "Net.h"
 #include "Settings.h"
 #include "Timing.h"
@@ -107,6 +108,7 @@ void setup()
 	buttons::begin();
 	ui::begin(safeMode);
 	net::begin();
+	netlog::begin();
 
 	if (safeMode)
 	{
@@ -123,6 +125,7 @@ void setup()
 void loop()
 {
 	net::loop();
+	netlog::loop();
 	if (!net::otaInProgress())
 	{
 		if (!safeMode)
