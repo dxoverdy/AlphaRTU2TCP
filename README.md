@@ -20,6 +20,8 @@ Developed against a SMILE-B3.  Other AlphaESS models with RS485 Modbus (SMILE5, 
 # Using Modbus TCP
 Point your Modbus client at **AlphaRTU2TCP's IP address, port 502, slave / unit id 85**.
 
+**Writing your own integration?** [docs/smile-b3-survey.md](docs/smile-b3-survey.md) has every register as a real SMILE-B3 returns it, where AlphaESS's documents get the scaling wrong, how to calculate house load correctly, and live dispatch tests (including what happens above the 3kW rating).
+
 For Home Assistant, [ha-alphaess-modbus](https://github.com/ramonvanraaij/ha-alphaess-modbus) provides AlphaESS sensors, dashboards and dispatch automations over Modbus TCP, including a SMILE-B3 variant for that model's different scaling.
 
 How it works:
