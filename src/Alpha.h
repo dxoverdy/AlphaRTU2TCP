@@ -36,5 +36,9 @@ namespace alpha
 	constexpr uint16_t DISPATCH_BLOCK_COUNT = 9;
 	constexpr uint16_t DISPATCH_MODE_SOC_CONTROL = 2;
 	constexpr int32_t DISPATCH_POWER_OFFSET = 32000;
+	// Reactive power uses the same 32000 offset, so 32000 = none.  The guide's text and example say
+	// "0", but its own register table says "Offset: 32000", and the inverter resets the block to
+	// 32000 itself when a dispatch ends.  A SMILE-B3 ignores the value either way (tested 2026-12-16).
+	constexpr uint32_t DISPATCH_REACTIVE_NEUTRAL = 32000;
 	constexpr double DISPATCH_SOC_PER_BIT = 0.4;			// Measured ~0.392 on a SMILE-B3
 }

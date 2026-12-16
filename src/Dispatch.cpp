@@ -4,7 +4,7 @@ V1.0 EN, 2022-11-11): nine registers from 0x0880 written in one function 0x10 re
 
 	0x0880       Status          1 = on, 0 = off
 	0x0881-0882  Active power    32000 offset (32 bit): below charges, above discharges
-	0x0883-0884  Reactive power  0
+	0x0883-0884  Reactive power  32000 offset (32 bit): 32000 = none (see Alpha.h)
 	0x0885       Mode            2 = state of charge control
 	0x0886       SOC to stop     SOC / 0.4 (250 = 100%)
 	0x0887-0888  Time            seconds (32 bit)
@@ -46,7 +46,8 @@ namespace dispatch
 			1,										// status: on
 			static_cast<uint16_t>(power >> 16),		// active power
 			static_cast<uint16_t>(power & 0xFFFF),
-			0, 0,									// reactive power
+			static_cast<uint16_t>(alpha::DISPATCH_REACTIVE_NEUTRAL >> 16),	// reactive power: none
+			static_cast<uint16_t>(alpha::DISPATCH_REACTIVE_NEUTRAL & 0xFFFF),
 			alpha::DISPATCH_MODE_SOC_CONTROL,		// mode 2
 			static_cast<uint16_t>(soc),				// SOC to stop
 			static_cast<uint16_t>(seconds >> 16),	// time

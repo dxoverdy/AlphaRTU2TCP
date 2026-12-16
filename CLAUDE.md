@@ -47,8 +47,11 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
 - **Dispatch** (force charge/discharge) is ONE function 0x10 write of nine registers from 0x0880,
   per AlphaESS's *Modbus/Server API Guide* (dispatch, V1.0 EN, 2022-11-11).  SOC = %/0.4 (a B3
   measures nearer 0.392).  A B3 is reported to ignore dispatch values written while dispatch is
-  off - always write the whole block.  Host test: output matched the guide's example frame
-  byte-for-byte including CRC (`55 10 08 80 00 09 12 ... A9 D1` for 2kW charge to 100% for 500s).
+  off - always write the whole block.  Reactive power is written as 32000 (its offset zero), NOT the
+  guide example's 0 - see the comment in Alpha.h for the evidence.  Tested live on the SMILE-B3
+  2026-12-16: 3000W/120s and 1000W/45s charges ran and ended on time; 0 vs 32000 made no difference.
+- **W5500 has no auto-MDIX** (WIZnet confirm); nor does the inverter.  Straight cable = no link;
+  needs a crossover.
 - **Gateway functions:** 03 (max 125 regs), 06, 10 only - AlphaESS's V1.23 document lists only
   these and gives no lower read limit.  The inverter's real per-read limit is untested.
 - **Front panel:** first key press only wakes the screen; buttons sampled by a 10ms esp_timer so

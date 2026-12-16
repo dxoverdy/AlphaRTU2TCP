@@ -44,12 +44,16 @@ From the front panel (or by writing the registers yourself over Modbus TCP), Alp
 |---|---|---|
 | 0x0880 | Status | 1 = dispatch on, 0 = off |
 | 0x0881-0x0882 | Active power (32 bit) | 32000 + watts to discharge, 32000 - watts to charge |
-| 0x0883-0x0884 | Reactive power (32 bit) | 0 |
+| 0x0883-0x0884 | Reactive power (32 bit) | 32000 (= none; same offset as active power) |
 | 0x0885 | Mode | 2 = state of charge control |
 | 0x0886 | SOC to stop | SOC / 0.4, so 250 = 100% (measured nearer 0.392%/bit on a SMILE-B3) |
 | 0x0887-0x0888 | Time (32 bit) | seconds, after which the inverter takes back control |
 
-Write all nine at once: a SMILE-B3 has been reported to ignore dispatch values written while dispatch is off.  Writing 0 to 0x0880 stops dispatch.
+Write all nine at once: a SMILE-B3 has been reported to ignore dispatch values written while dispatch is off.  Writing 0 to 0x0880 stops dispatch; when the time runs out the inverter stops by itself and resets the block to `0, 0, 32000, 0, 32000, 0, 0, 0, 0`.
+
+**Reactive power: 32000, not 0.**  The dispatch guide's text and example write 0, but its own register table - and the V1.23 register list - give reactive power the same 32000 offset as active power, and the inverter parks it at 32000 when idle.  So 32000 means "none".  A SMILE-B3 ignores the value (tested: no difference between 0 and 32000, and its meter reports no reactive power), but a model that acts on it would read 0 as a large reactive power request.  If you write dispatch from your own Modbus TCP integration, use 32000.
+
+Tested on a SMILE-B3: 3000W charge for 120s - grid import rose by 3000W, about 2730W reached the battery, and the inverter stopped on time and took back control.
 
 # Front Panel
 The screen turns off after 2 minutes without a key press (configurable).  **Any key wakes it** - that first press does nothing else, so you can't trigger anything by accident.
@@ -75,6 +79,7 @@ The header shows a flashing asterisk (running), **W** (WiFi), **E** (Ethernet li
 | ESP32 board with an ESP-WROOM-32 | Either the 30-pin DevKit V1 (DOIT) or a 38-pin DevKitC-style board: same GPIOs, same firmware.  Other ESP32 boards work with changes to `include/pins.h` |
 | RS485 module | Auto-direction type, or MAX3485 / MAX485 with DE/RE |
 | W5500 Ethernet module | Optional.  Use its own RJ45 jack, which has the magnetics built in |
+| Ethernet **crossover** cable or adapter | For the W5500 to the inverter's LAN port.  The W5500 can't swap the transmit and receive pairs itself (no auto-MDIX) and neither can the inverter, so a straight cable gives no link.  A short patch cable plus a crossover adapter works |
 | 1.3" 128x64 SH1106 I2C OLED, 4-pin | Optional |
 | 5-way navigation module with SET and RST buttons | Optional.  The 8-pin kind (COM, UP, DWN, LFT, RHT, MID, SET, RST) - plain switches, no resistors |
 | Buck converter (e.g. CA-1235) set to 3.3V | |
@@ -92,6 +97,7 @@ The inverter's female DB9 (where the AlphaESS WiFi dongle plugs in), looking str
 
 - **Use the buck converter, not VIN / 5V** - that pin goes through the board's linear regulator, which would turn about 1W into heat.
 - **Set the buck to 3.3V** (on USB or a bench supply) before connecting anything to it.
+- **Wire the ESP32's power directly.**  Run the buck's 3.3V and GND straight to the ESP32's own 3V3 and GND pins with short, thick wires (soldered in the finished box), and feed the other modules from there.  Through breadboard rails and jumpers the ESP32 lost 0.5V and kept resetting as WiFi started.
 - **Fit the fuse for the finished box.**  It protects the inverter's supply and the 5.9V wiring if something before the buck shorts (the buck protects everything after it).  A 1A slow-blow rides out the switch-on surge and WiFi's current bursts, which could blow a 500mA fast fuse.  For bench testing without one, measure DB9 pins 9 to 5 with a meter first: it should not read near 0Ω.
 - **Don't connect USB while powered from the inverter.**  After the first flash, updates are over WiFi.
 
