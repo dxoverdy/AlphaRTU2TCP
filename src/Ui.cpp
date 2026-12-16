@@ -693,6 +693,10 @@ namespace ui
 		KeyEvent e;
 		while (buttons::next(e))
 		{
+			if (!e.repeat)
+			{
+				LOGF("Key: %s", buttons::name(e.key));
+			}
 			lastActivity = now;
 			if (!display::awake())
 			{

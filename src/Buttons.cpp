@@ -22,7 +22,6 @@ namespace
 		int pin;
 		Key key;
 		bool repeats;
-		bool internalPullup;
 		uint8_t stableCount = 0;
 		bool pressed = false;
 		uint32_t pressedAt = 0;
@@ -30,13 +29,13 @@ namespace
 	};
 
 	Input inputs[] = {
-		{ PIN_KEY_UP, Key::up, true, true },
-		{ PIN_KEY_DOWN, Key::down, true, true },
-		{ PIN_KEY_LEFT, Key::left, true, true },
-		{ PIN_KEY_RIGHT, Key::right, true, true },
-		{ PIN_KEY_MID, Key::mid, false, true },
-		{ PIN_KEY_SET, Key::set, false, false },		// GPIO34: external pull-up
-		{ PIN_KEY_BACK, Key::back, false, false },		// GPIO35: external pull-up
+		{ PIN_KEY_UP, Key::up, true },
+		{ PIN_KEY_DOWN, Key::down, true },
+		{ PIN_KEY_LEFT, Key::left, true },
+		{ PIN_KEY_RIGHT, Key::right, true },
+		{ PIN_KEY_MID, Key::mid, false },
+		{ PIN_KEY_SET, Key::set, false },
+		{ PIN_KEY_BACK, Key::back, false },
 	};
 
 	QueueHandle_t queue = nullptr;
@@ -96,7 +95,7 @@ namespace buttons
 		}
 		for (Input& in : inputs)
 		{
-			pinMode(in.pin, in.internalPullup ? INPUT_PULLUP : INPUT);
+			pinMode(in.pin, INPUT_PULLUP);		// Every key is a switch to COM (GND)
 		}
 		queue = xQueueCreate(16, sizeof(KeyEvent));
 

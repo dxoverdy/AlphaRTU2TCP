@@ -3,15 +3,19 @@
 Start with README.md for what the device does, the hardware, wiring and flashing.  This file is
 the background a developer (or AI assistant) needs that the README doesn't cover.
 
-## Status (2026-12-15)
-- Compiles cleanly (`pio run -e esp32`, -Wall -Wextra, no warnings).  **Nothing has run on real
-  hardware yet.**  Host-side checks were done with throwaway harnesses (see Testing).
-- Least certain part: `EthBridge.cpp` (W5500 as a DHCP *server* + NAT out over WiFi).  It follows
-  ESP-IDF APIs but differs from the stock example (which NATs a WiFi AP behind Ethernet).
-- Bench-test order: (1) ESP32 + OLED + buttons on USB; (2) add RS485 to the inverter - Overview
-  fills; (3) add W5500 + inverter LAN - Network page shows link and inverter IP 192.168.50.2, cloud
-  keeps reporting; (4) move to DB9 power via the buck; then an OTA upload.  Bridge log lines start
-  `Bridge:`, gateway lines `Modbus TCP:`.
+## Status (2026-12-16)
+- Compiles cleanly (`pio run -e esp32`, -Wall -Wextra, no warnings).
+- **Bench-tested on a 38-pin DevKitC-style board** (USB power): OLED, all 7 keys (SET/BACK on
+  GPIO12/15 with internal pull-ups), WiFi + OTA, W5500 and the Ethernet bridge end to end - a Mac
+  on the W5500 got 192.168.50.2 by DHCP and reached the internet through NAT (ping, HTTPS, DNS).
+- **Not yet tested:** RS485 to the inverter, the inverter's own cloud connection through the bridge,
+  DB9 power via the buck, native Modbus TCP detection/forwarding.
+- Bug found on the bench: NAT was enabled before the Ethernet interface was up and always failed;
+  now enabled from `bridge::loop()` (`Bridge: NAT on`).
+- One of Dan's 38-pin boards has a faulty 3.3V supply: it brownout-resets as soon as WiFi starts,
+  even with a ten-line WiFi sketch and nothing attached.  `reset reason: brownout` looping at
+  `WiFi: connecting` with good USB power = suspect the board.
+- Next: at the inverter.  Bridge log lines start `Bridge:`, gateway lines `Modbus TCP:`.
 
 ## Where it came from
 Split out of Alpha2MQTT (github.com/dxoverdy/Alpha2MQTT) in Dec 2026.  Alpha2MQTT stays the MQTT
@@ -45,9 +49,12 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
   these and gives no lower read limit.  The inverter's real per-read limit is untested.
 - **Front panel:** first key press only wakes the screen; buttons sampled by a 10ms esp_timer so
   presses aren't lost while RS485 is busy; settings in NVS (`Settings.cpp`).
-- **Pins** (`include/pins.h`) avoid strapping pins.  Never put anything with a pull-up on GPIO12.
-  GPIO34/35 (SET/BACK) need external 10k pull-ups.
-- **Power:** inverter DB9 pin 9 (+5.9V, stiff supply) / pin 5 GND -> 500mA polyfuse -> buck at
+- **Pins** (`include/pins.h`) are the same on the 30-pin DevKit V1 and 38-pin DevKitC-style boards
+  (both `board = esp32doit-devkit-v1`, no separate build).  SET/BACK are on strapping pins GPIO12/15
+  with internal pull-ups (enabled after boot): safe only for plain switches to COM.  Never put a
+  pull-up resistor on GPIO12.  Diagrams in `docs/` come from `docs/make_pinouts.py` - keep its pin
+  lists in step with pins.h.
+- **Power:** inverter DB9 pin 9 (+5.9V, stiff supply) / pin 5 GND -> 1A slow-blow inline fuse -> buck at
   3.3V -> ESP32 3V3 pin.  Don't connect USB at the same time.
 
 ## Gotchas
@@ -62,6 +69,13 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
 No automated tests in the repo yet (worth adding: PlatformIO `native` env + Unity for ModbusRtu,
 AlphaBus cache, Dispatch frame).  Earlier checks compiled ModbusRtu/AlphaBus/Dispatch on the host
 with a small Arduino/HardwareSerial shim that queues canned RS485 replies.
+
+Testing the Ethernet bridge from a Mac: plug a USB Ethernet adapter straight into the W5500, leave
+it on DHCP (expect 192.168.50.2), and check NAT with `ping -b <if> 1.1.1.1` and
+`curl --interface <if> https://www.google.com/` so traffic can't leave over the Mac's WiFi.
+**Internet Sharing must be off for that adapter**: when it's on, the adapter joins `bridge100`, the
+board's DHCP offers never reach macOS's DHCP client, and the Mac sits on 169.254.x.x.  The board's
+DHCP server was fine all along - that cost an evening.
 
 ## Next ideas
 - Alerts page on the panel (system/battery/inverter fault registers) like a SMILE 5's display.

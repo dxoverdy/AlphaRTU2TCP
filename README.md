@@ -72,13 +72,13 @@ The header shows a flashing asterisk (running), **W** (WiFi), **E** (Ethernet li
 ## Parts
 | Part | Notes |
 |---|---|
-| ESP32 DevKit V1, 30-pin (ESP-WROOM-32) | The DOIT-style board.  Other ESP32 boards work with changes to `include/pins.h` |
+| ESP32 board with an ESP-WROOM-32 | Either the 30-pin DevKit V1 (DOIT) or a 38-pin DevKitC-style board: same GPIOs, same firmware.  Other ESP32 boards work with changes to `include/pins.h` |
 | RS485 module | Auto-direction type, or MAX3485 / MAX485 with DE/RE |
 | W5500 Ethernet module | Optional.  Use its own RJ45 jack, which has the magnetics built in |
 | 1.3" 128x64 SH1106 I2C OLED, 4-pin | Optional |
-| 5-way navigation module with SET and RST buttons | Optional, plus two 10k resistors |
+| 5-way navigation module with SET and RST buttons | Optional.  The 8-pin kind (COM, UP, DWN, LFT, RHT, MID, SET, RST) - plain switches, no resistors |
 | Buck converter (e.g. CA-1235) set to 3.3V | |
-| 500mA polyfuse, 470µF 10V capacitor | |
+| Inline fuse holder + 1A slow-blow (time-delay) fuse, 470µF 10V capacitor | |
 | DB9 **male** solder connector + shell, 2-core cable | Power from the inverter |
 | RJ45 breakout | For the RS485 cable |
 
@@ -88,19 +88,25 @@ The inverter's female DB9 (where the AlphaESS WiFi dongle plugs in), looking str
 - **Pin 9** (bottom left): about +5.9V while the inverter is on.  Measured at ~345mA load with only 0.1-0.2V sag.
 - Leave every other pin unconnected.
 
-```
-DB9 pin 9 (+5.9V) --[500mA polyfuse]--> buck IN+    buck OUT (3.3V) --+--> ESP32 3V3 pin
-DB9 pin 5 (GND)   --------------------> buck IN-    buck OUT-  -------|--> ESP32 GND
-                                                         470uF across 3.3V/GND near the ESP32
-3.3V also feeds the W5500, RS485 module and OLED
-```
+![Power path: DB9 pin 9 through a 1A slow-blow fuse to a 3.3V buck converter, then the ESP32's 3V3 pin](docs/power.svg)
 
-- **Use the buck converter, not VIN** - VIN goes through the board's linear regulator, which would turn about 1W into heat.
-- **Fit the fuse** - the inverter's supply is stiff, so a short in the box would draw a lot of current from it.
+- **Use the buck converter, not VIN / 5V** - that pin goes through the board's linear regulator, which would turn about 1W into heat.
+- **Set the buck to 3.3V** (on USB or a bench supply) before connecting anything to it.
+- **Fit the fuse for the finished box.**  It protects the inverter's supply and the 5.9V wiring if something before the buck shorts (the buck protects everything after it).  A 1A slow-blow rides out the switch-on surge and WiFi's current bursts, which could blow a 500mA fast fuse.  For bench testing without one, measure DB9 pins 9 to 5 with a meter first: it should not read near 0Ω.
 - **Don't connect USB while powered from the inverter.**  After the first flash, updates are over WiFi.
 
 ## Wiring
-The pins (in `include/pins.h`) avoid the ESP32's strapping pins (GPIO0, 2, 5, 12, 15 decide how it boots).  **Never connect anything with a pull-up to GPIO12** - the board won't start.
+Both boards use the same GPIOs (from `include/pins.h`); only where they sit on the board differs.  Seen from above, USB at the bottom:
+
+![ESP32 DevKit V1 30-pin pinout](docs/pinout-30pin.svg)
+
+![ESP32 DevKitC-style 38-pin pinout](docs/pinout-38pin.svg)
+
+![W5500 10-pin header](docs/w5500.svg)
+
+Some 30-pin and 38-pin clones order their pins differently - check against the printing on your board.  The drawings are made by `docs/make_pinouts.py`; edit the pin lists there and run it again if you change `include/pins.h`.
+
+GPIO0, 2, 5, 12 and 15 are read at power-on to decide how the ESP32 starts.  SET and Back use GPIO12 and 15, which is safe for plain switches to COM: an unpressed switch leaves the pin alone, and a pressed one pulls it low, which is harmless.  **Never connect anything with a pull-up resistor to GPIO12** (such as a navigation module with a VCC pin) - the board won't start.
 
 | Device | Signal | ESP32 GPIO |
 |---|---|---|
@@ -111,11 +117,11 @@ The pins (in `include/pins.h`) avoid the ESP32's strapping pins (GPIO0, 2, 5, 12
 | W5500 | SCK / MISO / MOSI | 18 / 19 / 23 |
 | | CS / INT / RST | 5 / 4 / 13 |
 | Navigation module | UP / DWN / LFT / RHT / MID | 32 / 25 / 26 / 27 / 14 |
-| | SET | 34 + 10k to 3.3V |
-| | RST (used as Back) | 35 + 10k to 3.3V |
+| | SET | 12 |
+| | RST (used as Back) | 15 |
 | | COM | GND |
 
-GPIO34 and 35 have no internal pull-up, hence the two resistors.  **Don't connect the navigation module's RST to the ESP32's EN pin.**  Mount the W5500 so its RJ45 jack is in the box wall and plug the inverter's LAN port straight in.
+Every key uses the ESP32's internal pull-up, so no resistors are needed.  **Don't connect the navigation module's RST to the ESP32's EN pin.**  Mount the W5500 so its RJ45 jack is in the box wall and plug the inverter's LAN port straight in.
 
 ## Connecting to the inverter
 The RS485 cable is a standard network cable.  On a SMILE-B3, pin 4 (blue) is B- and pin 5 (blue/white) is A+ - check with a meter (about 4.6V across the pair) as other models may differ.  Alpha2MQTT's README has the [full story](https://github.com/dxoverdy/Alpha2MQTT/tree/v1.27#connecting-to-your-alphaess).
@@ -138,7 +144,7 @@ Leave the inverter's network on DHCP (the default).  AlphaRTU2TCP gives it an ad
 
 # Troubleshooting
 - **Screen blank:** it sleeps after the timeout - press any key.  Otherwise check SDA/SCL; the serial log says `OLED not found` if it isn't answering.
-- **Board won't start after wiring:** check nothing is on GPIO12, and that GPIO2 / 15 aren't pulled high or low.
+- **Board won't start after wiring:** check nothing pulls GPIO12 high (only the SET switch to COM belongs there), and that nothing pulls GPIO2 high.
 - **Inverter offline / NO-RSP:** check A+/B- (swap them if unsure) and the slave id.  Sporadic NO-RSP: try `RS485_MIN_COMMAND_INTERVAL_MS = 300`.
 - **Ethernet "no Ethernet":** the W5500 didn't answer - check SCK/MISO/MOSI/CS and 3.3V, or lower `W5500_SPI_MHZ`.
 - **OTA fails:** check the device's IP on the Network page and try it as `upload_port`; `Authentication Failed` means `OTA_PASSWORD` differs from the running firmware's.

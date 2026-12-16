@@ -1,16 +1,22 @@
 /*
-pins.h - GPIO assignments for the ESP32 DevKit V1 (30-pin, ESP-WROOM-32).
+pins.h - GPIO assignments for ESP-WROOM-32 boards.  The same GPIOs work on both:
+	ESP32 DevKit V1, 30-pin (DOIT)     - docs/pinout-30pin.svg
+	ESP32 DevKitC style, 38-pin        - docs/pinout-38pin.svg  (adds GPIO0 and the flash pins 6-11,
+	                                     none of which are usable here)
 
-Strapping pins are avoided on purpose:
+Strapping pins (read at power-on to decide how the chip starts):
 	GPIO0   boot mode (BOOT button)                         - not used
 	GPIO2   must be low/floating to enter download mode     - on-board LED only (has a pull-down)
 	GPIO5   SDIO timing, must be high at boot               - W5500 CS: idles high, which is what it wants
-	GPIO12  flash voltage: HIGH at boot selects 1.8V flash   - NOT USED.  Anything that pulls it up
-	        and the board will not start                      (e.g. the W5500's RST pull-up) bricks boot
-	GPIO15  LOW at boot silences the boot log                - not used
+	GPIO12  flash voltage: HIGH at boot selects 1.8V flash   - SET key: a plain switch to GND, so it is
+	        and the board will not start                      never high at boot.  Never put anything
+	                                                          with a pull-up resistor on it.
+	GPIO15  LOW at boot silences the boot log                - Back key: holding it at power-on only
+	                                                          hides the boot log
+The internal pull-ups on GPIO12/15 are only switched on by the firmware, after the pins are read.
 GPIO1/3 are the USB serial port.  GPIO34/35/36/39 are input-only and have NO internal pull-ups.
 
-Spare: GPIO36 (VP), GPIO39 (VN) - input only.
+Spare: GPIO34, 35, 36 (VP), 39 (VN) - input only.
 */
 #pragma once
 
@@ -36,18 +42,18 @@ constexpr int PIN_W5500_CS = 5;
 constexpr int PIN_W5500_INT = 4;
 constexpr int PIN_W5500_RST = 13;
 
-// Navigation module (5-way joystick + SET + RST).  COM goes to GND.
-// GPIO32/25/26/27/14 use the ESP32's internal pull-ups.
-// GPIO34/35 are input-only with no internal pull-up: fit a 10k resistor from each to 3V3.
+// Navigation module (5-way joystick + SET + RST, plain switches to COM).  COM goes to GND.
+// Every key uses the ESP32's internal pull-up: no resistors needed.  Use a module with no VCC pin
+// and no resistors of its own - a pull-up on GPIO12 stops the board starting.
 // The module's RST button is used as Back - do NOT wire it to the ESP32's EN pin.
 constexpr int PIN_KEY_UP = 32;
 constexpr int PIN_KEY_DOWN = 25;
 constexpr int PIN_KEY_LEFT = 26;
 constexpr int PIN_KEY_RIGHT = 27;
 constexpr int PIN_KEY_MID = 14;
-constexpr int PIN_KEY_SET = 34;			// External 10k pull-up required
-constexpr int PIN_KEY_BACK = 35;		// External 10k pull-up required (module's RST button)
+constexpr int PIN_KEY_SET = 12;			// Strapping pin: switch to GND only (see above)
+constexpr int PIN_KEY_BACK = 15;		// Strapping pin: switch to GND only (module's RST button)
 
-// On-board blue LED, active HIGH
+// On-board blue LED, active HIGH (DevKit V1; many 38-pin boards have only a power LED)
 constexpr int PIN_STATUS_LED = 2;
 constexpr bool STATUS_LED_ACTIVE_HIGH = true;

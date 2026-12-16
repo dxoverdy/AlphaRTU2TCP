@@ -22,6 +22,9 @@ namespace
 	esp_netif_t* ethNetif = nullptr;
 	esp_eth_handle_t ethHandle = nullptr;
 	bool isStarted = false;
+	bool natEnabled = false;
+	uint32_t startedAt = 0;
+	uint32_t lastNatTry = 0;
 	volatile bool isLinkUp = false;
 	volatile uint32_t leasedIp = 0;			// network byte order, set from the event task
 	volatile bool leaseChanged = false;
@@ -47,10 +50,12 @@ namespace
 		if (id == ETHERNET_EVENT_CONNECTED)
 		{
 			isLinkUp = true;
+			LOGF("Bridge: Ethernet link up");
 		}
 		else if (id == ETHERNET_EVENT_DISCONNECTED)
 		{
 			isLinkUp = false;
+			LOGF("Bridge: Ethernet link down");
 		}
 	}
 
@@ -217,13 +222,11 @@ namespace bridge
 			return;
 		}
 
-		// Translate everything arriving on this interface out through WiFi.
-		if (esp_netif_napt_enable(ethNetif) != ESP_OK)
-		{
-			LOGF("Bridge: enabling NAT failed");
-		}
+		// NAT is switched on from loop(): esp_eth_start() only queues the start, and ESP-IDF refuses
+		// NAT until the interface is up, which happens shortly afterwards on the event task.
 		applyDns(ip4(BRIDGE_FALLBACK_DNS));
 		isStarted = true;
+		startedAt = millis();
 		LOGF("Bridge: started on %s", IPAddress(ip4(BRIDGE_IP)).toString().c_str());
 	}
 
@@ -232,6 +235,21 @@ namespace bridge
 		if (!isStarted)
 		{
 			return;
+		}
+
+		// Translate everything arriving on this interface out through WiFi.
+		if (!natEnabled && millis() - lastNatTry >= 1000)
+		{
+			lastNatTry = millis();
+			if (esp_netif_napt_enable(ethNetif) == ESP_OK)
+			{
+				natEnabled = true;
+				LOGF("Bridge: NAT on");
+			}
+			else if (lastNatTry - startedAt >= 10000 && lastNatTry - startedAt < 11000)
+			{
+				LOGF("Bridge: NAT still failing to start - retrying");
+			}
 		}
 
 		if (leaseChanged)
