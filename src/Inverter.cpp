@@ -89,9 +89,8 @@ namespace
 		}
 	}
 
-	bool readSolar(int32_t& watts)
+	bool readSolar(int32_t& watts, int32_t& meter)
 	{
-		int32_t meter = 0;
 		uint16_t pv[alpha::PV_BLOCK_COUNT];
 		if (!ok(bus::readInt32(alpha::PV_METER_TOTAL_ACTIVE_POWER, meter)) || !ok(bus::read(alpha::PV_BLOCK_START, alpha::PV_BLOCK_COUNT, pv)))
 		{
@@ -127,9 +126,18 @@ namespace
 		next.socTenths = static_cast<uint16_t>(v);
 		if (!ok(bus::readInt16(alpha::BATTERY_POWER, next.batteryWatts))) { snap.valid = false; return; }
 		if (!ok(bus::readInt32(alpha::GRID_TOTAL_ACTIVE_POWER, next.gridWatts))) { snap.valid = false; return; }
-		if (!readSolar(next.solarWatts)) { snap.valid = false; return; }
+		int32_t pvMeter = 0;
+		if (!readSolar(next.solarWatts, pvMeter)) { snap.valid = false; return; }
 
-		next.loadWatts = next.solarWatts + next.gridWatts + next.batteryWatts;
+		// House load from the AC side: grid + inverter output + AC-coupled PV.  (Grid + battery + PV
+		// would count the inverter's ~5-9% conversion loss as load whenever the battery is busy.)
+		// DC PV strings are already inside the inverter's AC figure.
+		uint16_t inv[2];
+		if (!ok(bus::read(alpha::INVERTER_POWER_TOTAL, 2, inv))) { snap.valid = false; return; }
+		const int32_t inverterWatts = (inv[0] == 0 && inv[1] >= 0x8000)
+			? static_cast<int16_t>(inv[1])											// SMILE-B3: int16 in the low register
+			: static_cast<int32_t>((static_cast<uint32_t>(inv[0]) << 16) | inv[1]);	// as documented: int32
+		next.loadWatts = next.gridWatts + inverterWatts + pvMeter;
 		next.valid = true;
 		next.takenAt = millis();
 		snap = next;

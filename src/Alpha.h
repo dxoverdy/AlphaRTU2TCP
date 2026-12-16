@@ -18,6 +18,10 @@ namespace alpha
 	constexpr uint16_t BATTERY_SOC = 0x0102;				// uint16, 0.1%
 	constexpr uint16_t BATTERY_POWER = 0x0126;				// int16, W, + discharge / - charge
 
+	// Inverter AC power (house side), + to the house / - charging from it.  Listed as int32, but a
+	// SMILE-B3 puts a signed 16-bit value in the low register and leaves the high one at 0000.
+	constexpr uint16_t INVERTER_POWER_TOTAL = 0x040C;
+
 	// Inverter PV strings: PV1..PV6 power (int32 W) at 0x041F + 4n, within 0x041F-0x0434
 	constexpr uint16_t PV_BLOCK_START = 0x041F;
 	constexpr uint16_t PV_BLOCK_COUNT = 22;

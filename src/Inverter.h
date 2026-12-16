@@ -22,7 +22,7 @@ namespace inverter
 		int32_t batteryWatts = 0;	// + discharging, - charging
 		int32_t gridWatts = 0;		// + importing, - exporting
 		int32_t solarWatts = 0;		// PV meter + all PV strings
-		int32_t loadWatts = 0;		// Derived: solar + grid + battery
+		int32_t loadWatts = 0;		// Derived: grid + inverter AC + PV meter (see docs/smile-b3-survey.md)
 	};
 
 	void begin();
