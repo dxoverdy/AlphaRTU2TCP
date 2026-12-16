@@ -23,6 +23,8 @@ Module map:
 
 #include <Arduino.h>
 #include <esp_system.h>
+#include <Preferences.h>
+#include <WiFi.h>
 
 #include "config.h"
 #include "Buttons.h"
@@ -46,6 +48,21 @@ namespace
 
 	bool safeMode = false;
 	bool bootMarkedGood = false;
+	constexpr uint32_t UPTIME_LOG_INTERVAL_MS = 15UL * 60 * 1000;
+	uint64_t lastUptimeLog = 0;
+
+	// Count starts in flash, so the log (which a restart wipes) still shows how often it happened.
+	void countBoot(esp_reset_reason_t reason)
+	{
+		Preferences p;
+		p.begin("boots", false);
+		const uint32_t total = p.getUInt("total", 0) + 1;
+		const uint32_t powerOns = p.getUInt("poweron", 0) + (reason == ESP_RST_POWERON ? 1 : 0);
+		p.putUInt("total", total);
+		p.putUInt("poweron", powerOns);
+		p.end();
+		LOGF("Start #%lu since first flash (%lu from power loss)", static_cast<unsigned long>(total), static_cast<unsigned long>(powerOns));
+	}
 
 	const char* resetReasonName(esp_reset_reason_t reason)
 	{
@@ -81,6 +98,13 @@ namespace
 	void housekeeping()
 	{
 		const uint64_t uptime = uptimeMs();
+		if (uptime - lastUptimeLog >= UPTIME_LOG_INTERVAL_MS)
+		{
+			lastUptimeLog = uptime;
+			const uint32_t minutes = static_cast<uint32_t>(uptime / 60000);
+			LOGF("Up %luh%02lum, free heap %lu, WiFi RSSI %d", static_cast<unsigned long>(minutes / 60),
+				 static_cast<unsigned long>(minutes % 60), static_cast<unsigned long>(ESP.getFreeHeap()), WiFi.RSSI());
+		}
 		if (!bootMarkedGood && uptime >= SAFE_MODE_STABLE_SECONDS * 1000ULL)
 		{
 			bootMarkedGood = true;
@@ -102,6 +126,7 @@ void setup()
 	evaluateSafeMode(reason);
 	LOGF("");
 	LOGF("AlphaRTU2TCP %s - reset reason: %s", FW_VERSION, resetReasonName(reason));
+	countBoot(reason);
 
 	settings::begin();
 	display::begin();

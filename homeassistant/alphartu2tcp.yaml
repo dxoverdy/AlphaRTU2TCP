@@ -2,6 +2,7 @@
 # Copy into your config's packages folder (homeassistant: packages: !include_dir_named packages),
 # change host to your AlphaRTU2TCP's address, and restart.  Tested on a SMILE-B3 (HA 2026.11).
 # Register details and scaling: AlphaRTU2TCP docs/smile-b3-survey.md.
+# Entity names match the Alpha2MQTT Home Assistant dashboards (sensor.alpha_*).
 # Remove this file and restart Home Assistant to take it all away.
 
 modbus:
@@ -12,11 +13,47 @@ modbus:
     timeout: 5
     delay: 1
     sensors:
-      - name: AlphaESS battery SOC
+      # --- Power (W), every 10s - the gateway caches for 10s ---------------------------------
+      - name: Alpha grid power
+        unique_id: alphartu2tcp_grid_power
+        slave: 85
+        address: 33             # 0x0021 int32, + import / - export
+        data_type: int32
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: Alpha battery power
+        unique_id: alphartu2tcp_battery_power
+        slave: 85
+        address: 294            # 0x0126, + discharging / - charging (battery side, DC)
+        data_type: int16
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: Alpha solar power
+        unique_id: alphartu2tcp_pv_power
+        slave: 85
+        address: 161            # 0x00A1 int32: PV meter (AC-coupled solar).  Hybrids: add DC strings 0x041F+
+        data_type: int32
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: Alpha inverter power
+        unique_id: alphartu2tcp_inverter_power
+        slave: 85
+        address: 1037           # 0x040D: low register of 0x040C, which a B3 fills with an int16
+        data_type: int16
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: Alpha battery SOC
         unique_id: alphartu2tcp_battery_soc
         slave: 85
         address: 258            # 0x0102, 0.1%/bit
-        input_type: holding
         data_type: uint16
         scale: 0.1
         precision: 1
@@ -24,21 +61,22 @@ modbus:
         device_class: battery
         state_class: measurement
         scan_interval: 10
-      - name: AlphaESS battery power
-        unique_id: alphartu2tcp_battery_power
+      - name: Alpha battery current
+        unique_id: alphartu2tcp_battery_current
         slave: 85
-        address: 294            # 0x0126, + discharging / - charging (battery side, DC)
-        input_type: holding
+        address: 257            # 0x0101, 0.1A/bit, + discharging
         data_type: int16
-        unit_of_measurement: W
-        device_class: power
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: A
+        device_class: current
         state_class: measurement
         scan_interval: 10
-      - name: AlphaESS battery voltage
+      # --- Voltage, frequency, temperature, every 30-60s -----------------------------------
+      - name: Alpha battery voltage
         unique_id: alphartu2tcp_battery_voltage
         slave: 85
         address: 256            # 0x0100, 0.1V/bit
-        input_type: holding
         data_type: uint16
         scale: 0.1
         precision: 1
@@ -46,21 +84,10 @@ modbus:
         device_class: voltage
         state_class: measurement
         scan_interval: 30
-      - name: AlphaESS grid power
-        unique_id: alphartu2tcp_grid_power
-        slave: 85
-        address: 33             # 0x0021, int32, + import / - export
-        input_type: holding
-        data_type: int32
-        unit_of_measurement: W
-        device_class: power
-        state_class: measurement
-        scan_interval: 10
-      - name: AlphaESS grid voltage
+      - name: Alpha grid voltage
         unique_id: alphartu2tcp_grid_voltage
         slave: 85
         address: 20             # 0x0014, 0.1V/bit on a B3 (the V1.23 list says 1V)
-        input_type: holding
         data_type: uint16
         scale: 0.1
         precision: 1
@@ -68,11 +95,10 @@ modbus:
         device_class: voltage
         state_class: measurement
         scan_interval: 10
-      - name: AlphaESS grid frequency
+      - name: Alpha grid frequency
         unique_id: alphartu2tcp_grid_frequency
         slave: 85
         address: 26             # 0x001A, 0.01Hz/bit
-        input_type: holding
         data_type: uint16
         scale: 0.01
         precision: 2
@@ -80,31 +106,65 @@ modbus:
         device_class: frequency
         state_class: measurement
         scan_interval: 30
-      - name: AlphaESS PV meter power
-        unique_id: alphartu2tcp_pv_power
+      - name: Alpha solar voltage
+        unique_id: alphartu2tcp_solar_voltage
         slave: 85
-        address: 161            # 0x00A1, int32, AC-coupled solar
-        input_type: holding
-        data_type: int32
-        unit_of_measurement: W
-        device_class: power
+        address: 148            # 0x0094, PV meter voltage, 0.1V/bit
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: V
+        device_class: voltage
         state_class: measurement
-        scan_interval: 10
-      - name: AlphaESS inverter power
-        unique_id: alphartu2tcp_inverter_power
+        scan_interval: 60
+      - name: Alpha solar frequency
+        unique_id: alphartu2tcp_solar_frequency
         slave: 85
-        address: 1037           # 0x040D: low register of 0x040C, which a B3 fills with an int16
-        input_type: holding
+        address: 154            # 0x009A, 0.01Hz/bit
+        data_type: uint16
+        scale: 0.01
+        precision: 2
+        unit_of_measurement: Hz
+        device_class: frequency
+        state_class: measurement
+        scan_interval: 60
+      - name: Alpha inverter voltage
+        unique_id: alphartu2tcp_inverter_voltage
+        slave: 85
+        address: 1024           # 0x0400, 0.1V/bit
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: V
+        device_class: voltage
+        state_class: measurement
+        scan_interval: 30
+      - name: Alpha inverter current
+        unique_id: alphartu2tcp_inverter_current
+        slave: 85
+        address: 1027           # 0x0403, 0.1A/bit
         data_type: int16
-        unit_of_measurement: W
-        device_class: power
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: A
+        device_class: current
         state_class: measurement
         scan_interval: 10
-      - name: AlphaESS inverter temperature
+      - name: Alpha inverter frequency
+        unique_id: alphartu2tcp_inverter_frequency
+        slave: 85
+        address: 1052           # 0x041C, 0.01Hz/bit on a B3 (the list says 0.1)
+        data_type: uint16
+        scale: 0.01
+        precision: 2
+        unit_of_measurement: Hz
+        device_class: frequency
+        state_class: measurement
+        scan_interval: 60
+      - name: Alpha inverter temperature
         unique_id: alphartu2tcp_inverter_temperature
         slave: 85
-        address: 1077           # 0x0435, 0.01°C/bit on a B3 (the V1.23 list says 0.1)
-        input_type: holding
+        address: 1077           # 0x0435, 0.01°C/bit on a B3 (the list says 0.1)
         data_type: int16
         scale: 0.01
         precision: 1
@@ -112,36 +172,209 @@ modbus:
         device_class: temperature
         state_class: measurement
         scan_interval: 60
-      - name: AlphaESS dispatch active
+      # --- Lifetime energy totals kept by the inverter (kWh) - for the Energy dashboard ------
+      - name: Alpha system total energy imported from grid
+        unique_id: alphartu2tcp_total_grid_import
+        slave: 85
+        address: 18             # 0x0012 uint32, 0.01kWh/bit
+        data_type: uint32
+        scale: 0.01
+        precision: 2
+        unit_of_measurement: kWh
+        device_class: energy
+        state_class: total_increasing
+        scan_interval: 60
+      - name: Alpha system total energy exported to grid
+        unique_id: alphartu2tcp_total_grid_export
+        slave: 85
+        address: 16             # 0x0010 uint32, 0.01kWh/bit
+        data_type: uint32
+        scale: 0.01
+        precision: 2
+        unit_of_measurement: kWh
+        device_class: energy
+        state_class: total_increasing
+        scan_interval: 60
+      - name: Alpha system total solar energy
+        unique_id: alphartu2tcp_total_solar
+        slave: 85
+        address: 146            # 0x0092 uint32, 0.01kWh/bit: what the PV meter has measured
+        data_type: uint32
+        scale: 0.01
+        precision: 2
+        unit_of_measurement: kWh
+        device_class: energy
+        state_class: total_increasing
+        scan_interval: 60
+      - name: Alpha battery total charge energy
+        unique_id: alphartu2tcp_total_battery_charge
+        slave: 85
+        address: 288            # 0x0120 uint32, 0.1kWh/bit
+        data_type: uint32
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: kWh
+        device_class: energy
+        state_class: total_increasing
+        scan_interval: 60
+      - name: Alpha battery total discharge energy
+        unique_id: alphartu2tcp_total_battery_discharge
+        slave: 85
+        address: 290            # 0x0122 uint32, 0.1kWh/bit
+        data_type: uint32
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: kWh
+        device_class: energy
+        state_class: total_increasing
+        scan_interval: 60
+      # --- Dispatch and faults ----------------------------------------------------------------
+      - name: Alpha dispatch start
         unique_id: alphartu2tcp_dispatch_active
         slave: 85
         address: 2176           # 0x0880, 1 = an external dispatch is in control
-        input_type: holding
         data_type: uint16
         scan_interval: 10
+      - name: Alpha dispatch power
+        unique_id: alphartu2tcp_dispatch_power
+        slave: 85
+        address: 2177           # 0x0881 int32, offset 32000: + discharge / - charge
+        data_type: int32
+        offset: -32000
+        unit_of_measurement: W
+        device_class: power
+        scan_interval: 10
+      - name: Alpha dispatch mode
+        unique_id: alphartu2tcp_dispatch_mode
+        slave: 85
+        address: 2181           # 0x0885: 2 = state of charge control
+        data_type: uint16
+        scan_interval: 30
+      - name: Alpha dispatch SOC
+        unique_id: alphartu2tcp_dispatch_soc
+        slave: 85
+        address: 2182           # 0x0886, 0.4%/bit (a B3 is nearer 0.39)
+        data_type: uint16
+        scale: 0.4
+        precision: 1
+        unit_of_measurement: "%"
+        scan_interval: 30
+      - name: Alpha dispatch time
+        unique_id: alphartu2tcp_dispatch_time
+        slave: 85
+        address: 2183           # 0x0887 uint32, seconds
+        data_type: uint32
+        unit_of_measurement: s
+        device_class: duration
+        scan_interval: 30
+      - name: Alpha system fault
+        unique_id: alphartu2tcp_system_fault
+        slave: 85
+        address: 2260           # 0x08D4 uint32, 0 = no fault
+        data_type: uint32
+        scan_interval: 60
 
 template:
   - sensor:
-      - name: AlphaESS house load
+      - name: Alpha load
         unique_id: alphartu2tcp_house_load
         unit_of_measurement: W
         device_class: power
         state_class: measurement
         # grid + inverter AC + AC-coupled PV.  (grid + battery + PV counts conversion loss as load.)
         state: >
-          {{ (states('sensor.alphaess_grid_power') | int(0))
-           + (states('sensor.alphaess_inverter_power') | int(0))
-           + (states('sensor.alphaess_pv_meter_power') | int(0)) }}
+          {{ (states('sensor.alpha_grid_power') | int(0)) + (states('sensor.alpha_inverter_power') | int(0))
+           + (states('sensor.alpha_solar_power') | int(0)) }}
         availability: >
-          {{ has_value('sensor.alphaess_grid_power') and has_value('sensor.alphaess_inverter_power')
-             and has_value('sensor.alphaess_pv_meter_power') }}
-      - name: AlphaESS grid current
+          {{ has_value('sensor.alpha_grid_power') and has_value('sensor.alpha_inverter_power')
+             and has_value('sensor.alpha_solar_power') }}
+      - name: Alpha grid current
         unique_id: alphartu2tcp_grid_current
         unit_of_measurement: A
         device_class: current
         state_class: measurement
         # The B3's meter reports 0 for current, so I = P / V.  Negative while exporting.
         state: >
-          {% set v = states('sensor.alphaess_grid_voltage') | float(0) %}
-          {{ ((states('sensor.alphaess_grid_power') | float(0)) / v) | round(2) if v > 0 else 0 }}
-        availability: "{{ has_value('sensor.alphaess_grid_power') and has_value('sensor.alphaess_grid_voltage') }}"
+          {% set v = states('sensor.alpha_grid_voltage') | float(0) %}
+          {{ ((states('sensor.alpha_grid_power') | float(0)) / v) | round(2) if v > 0 else 0 }}
+        availability: "{{ has_value('sensor.alpha_grid_power') and has_value('sensor.alpha_grid_voltage') }}"
+      - name: Alpha grid power importing
+        unique_id: alphartu2tcp_grid_importing
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: "{{ [states('sensor.alpha_grid_power') | int(0), 0] | max }}"
+        availability: "{{ has_value('sensor.alpha_grid_power') }}"
+      - name: Alpha grid power exporting
+        unique_id: alphartu2tcp_grid_exporting
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: "{{ [0 - (states('sensor.alpha_grid_power') | int(0)), 0] | max }}"
+        availability: "{{ has_value('sensor.alpha_grid_power') }}"
+      - name: Alpha grid power absolute
+        unique_id: alphartu2tcp_grid_absolute
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: "{{ states('sensor.alpha_grid_power') | int(0) | abs }}"
+        availability: "{{ has_value('sensor.alpha_grid_power') }}"
+      - name: Alpha battery power charging
+        unique_id: alphartu2tcp_battery_charging
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: "{{ [0 - (states('sensor.alpha_battery_power') | int(0)), 0] | max }}"
+        availability: "{{ has_value('sensor.alpha_battery_power') }}"
+      - name: Alpha battery power discharging
+        unique_id: alphartu2tcp_battery_discharging
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: "{{ [states('sensor.alpha_battery_power') | int(0), 0] | max }}"
+        availability: "{{ has_value('sensor.alpha_battery_power') }}"
+      - name: Alpha battery power absolute
+        unique_id: alphartu2tcp_battery_absolute
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        state: "{{ states('sensor.alpha_battery_power') | int(0) | abs }}"
+        availability: "{{ has_value('sensor.alpha_battery_power') }}"
+
+sensor:
+  # House load has no energy register: integrate the load power.  ("reimann" as in Alpha2MQTT's names.)
+  - platform: integration
+    name: Alpha reimann load
+    unique_id: alphartu2tcp_load_energy
+    source: sensor.alpha_load
+    unit_prefix: k
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 1
+
+utility_meter:
+  alpha_utility_meter_daily_total_load:
+    unique_id: alphartu2tcp_daily_load
+    source: sensor.alpha_reimann_load
+    cycle: daily
+  alpha_utility_meter_daily_total_grid_import:
+    unique_id: alphartu2tcp_daily_grid_import
+    source: sensor.alpha_system_total_energy_imported_from_grid
+    cycle: daily
+  alpha_utility_meter_daily_total_grid_export:
+    unique_id: alphartu2tcp_daily_grid_export
+    source: sensor.alpha_system_total_energy_exported_to_grid
+    cycle: daily
+  alpha_utility_meter_daily_total_solar_power:
+    unique_id: alphartu2tcp_daily_solar
+    source: sensor.alpha_system_total_solar_energy
+    cycle: daily
+  alpha_utility_meter_daily_total_battery_charge:
+    unique_id: alphartu2tcp_daily_battery_charge
+    source: sensor.alpha_battery_total_charge_energy
+    cycle: daily
+  alpha_utility_meter_daily_total_battery_discharge:
+    unique_id: alphartu2tcp_daily_battery_discharge
+    source: sensor.alpha_battery_total_discharge_energy
+    cycle: daily
