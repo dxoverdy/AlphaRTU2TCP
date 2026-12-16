@@ -79,6 +79,15 @@ constexpr bool ENABLE_BUTTONS = true;
 // is a setting in the on-screen menu, stored in flash.
 constexpr uint32_t ABSOLUTE_MAX_WATTS = 32000;
 
+// End a force charge/discharge once the inverter has reached the target.  The inverter stops the
+// battery at the target SOC but keeps dispatch on until its timer runs out, holding the battery
+// idle meanwhile (tested on a SMILE-B3).  So: if a charge or discharge dispatch - from the panel or
+// any Modbus TCP client - has left the battery idle (|power| below the threshold) for this long,
+// write dispatch off.  "Hold" is meant to be idle and is left alone.
+constexpr bool DISPATCH_AUTO_STOP = true;
+constexpr int32_t DISPATCH_IDLE_WATTS = 100;
+constexpr uint32_t DISPATCH_IDLE_STOP_SECONDS = 60;
+
 // ---------------------------------------------------------------------------------------------
 // Resilience
 // ---------------------------------------------------------------------------------------------

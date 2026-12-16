@@ -4,6 +4,7 @@
 #include "pins.h"
 #include "Alpha.h"
 #include "AlphaBus.h"
+#include "Dispatch.h"
 #include "Log.h"
 #include "Timing.h"
 
@@ -20,6 +21,7 @@ namespace
 	Interval baudTimer(BAUD_ATTEMPT_INTERVAL_MS, true);
 	Interval snapshotTimer(SNAPSHOT_INTERVAL_MS, true);
 	bool refreshRequested = false;
+	uint32_t dispatchIdleSince = 0;		// 0 = battery not idle during a charge/discharge dispatch
 	uint32_t ledOnAt = 0;
 	bool ledOn = false;
 
@@ -141,6 +143,25 @@ namespace
 		next.valid = true;
 		next.takenAt = millis();
 		snap = next;
+
+		// Auto-stop: see DISPATCH_AUTO_STOP in config.h.
+		const bool working = next.mode == inverter::Mode::charging || next.mode == inverter::Mode::discharging;
+		const bool idle = next.batteryWatts > -DISPATCH_IDLE_WATTS && next.batteryWatts < DISPATCH_IDLE_WATTS;
+		if (!DISPATCH_AUTO_STOP || !working || !idle)
+		{
+			dispatchIdleSince = 0;
+		}
+		else if (dispatchIdleSince == 0)
+		{
+			dispatchIdleSince = next.takenAt | 1;	// | 1: never 0 once set
+		}
+		else if (next.takenAt - dispatchIdleSince >= DISPATCH_IDLE_STOP_SECONDS * 1000UL)
+		{
+			LOGF("Dispatch: battery idle for %lus at %u.%u%% SOC (target reached) - ending dispatch",
+				 static_cast<unsigned long>(DISPATCH_IDLE_STOP_SECONDS), next.socTenths / 10, next.socTenths % 10);
+			dispatchIdleSince = 0;
+			dispatch::stop();
+		}
 		snprintf(status, sizeof(status), "Online %lu baud", static_cast<unsigned long>(bus::baudRate()));
 	}
 }
