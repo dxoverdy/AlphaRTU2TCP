@@ -19,7 +19,23 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - Remote log: `nc AlphaRTU2TCP.local 23` (src/NetLog.cpp) - history first, then live.  Keep nc's
   input open (an interactive terminal is fine): Arduino's `connected()` treats a half-closed socket
   as gone, so `nc ... < /dev/null` only gets the banner.
-- Next: at the inverter.  Bridge log lines start `Bridge:`, gateway lines `Modbus TCP:`.
+- **At the inverter (2026-12-16): the EMS power-cycles the DB9 dongle port** - about 75s on, 5-8s
+  off (measured: pin 9 drops to 0V), logged as `reset reason: power on` with 0 brownouts / 0 crashes.
+  Not load (W5500 unplugged, HA polling stopped - still cycles), not heat (buck cold).  Cause: the
+  EMS polls the dongle over RS-232 on DB9 pins 2/3 (115200, `AT+WIFI_STATE?` / `AT+C0_LINK?` /
+  `AT+STA_EIRP?`, see Dan's private AlphaDongle repo) and resets a dongle that never answers -
+  possibly only while the inverter has no network at all.  Dan's call: **no AT emulation** (size);
+  first see whether a working LAN link (crossover adapter) stops the cycling.  Fallback if not:
+  MAX3232 + answer the polls (RX GPIO34, TX GPIO13 with the W5500 reset dropped).
+- Starts are counted in flash by cause (`Start #N since first flash: ...`) and repeated in the
+  15-minute `Up ...` log line.
+- Home Assistant (Pi 192.168.1.125, HA 2026.11, Docker): package `packages/alphartu2tcp.yaml`
+  (= repo homeassistant/alphartu2tcp.yaml), Energy dashboard configured.  Access: SSH user
+  `claude` (key ~/.ssh/claude_pi_ed25519, write to config/packages only, no sudo) and a token in
+  the Mac Keychain (`home-assistant-pi-token`).  Modbus YAML sensors can't belong to a device.
+- Next: crossover adapter -> does the cycling stop, does the cloud come back.  Then: restore HA
+  polling (HA restart), dispatch-survives-restart test, HA dashboard (built-in cards vs HACS),
+  settings-menu allow-list.
 
 ## Where it came from
 Split out of Alpha2MQTT (github.com/dxoverdy/Alpha2MQTT) in Dec 2026.  Alpha2MQTT stays the MQTT

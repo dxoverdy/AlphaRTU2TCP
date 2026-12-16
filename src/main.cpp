@@ -51,17 +51,26 @@ namespace
 	constexpr uint32_t UPTIME_LOG_INTERVAL_MS = 15UL * 60 * 1000;
 	uint64_t lastUptimeLog = 0;
 
-	// Count starts in flash, so the log (which a restart wipes) still shows how often it happened.
+	// Count starts by cause in flash, so the log (which a restart wipes) still shows what happened.
+	// "power on" = supply lost (or a glitch on EN, or a dip too fast for the brownout detector).
+	uint32_t starts = 0, powerLosses = 0, brownouts = 0, crashes = 0;
+
 	void countBoot(esp_reset_reason_t reason)
 	{
 		Preferences p;
 		p.begin("boots", false);
-		const uint32_t total = p.getUInt("total", 0) + 1;
-		const uint32_t powerOns = p.getUInt("poweron", 0) + (reason == ESP_RST_POWERON ? 1 : 0);
-		p.putUInt("total", total);
-		p.putUInt("poweron", powerOns);
+		starts = p.getUInt("total", 0) + 1;
+		powerLosses = p.getUInt("poweron", 0) + (reason == ESP_RST_POWERON ? 1 : 0);
+		brownouts = p.getUInt("brownout", 0) + (reason == ESP_RST_BROWNOUT ? 1 : 0);
+		const bool crashed = reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
+		crashes = p.getUInt("crash", 0) + (crashed ? 1 : 0);
+		p.putUInt("total", starts);
+		p.putUInt("poweron", powerLosses);
+		p.putUInt("brownout", brownouts);
+		p.putUInt("crash", crashes);
 		p.end();
-		LOGF("Start #%lu since first flash (%lu from power loss)", static_cast<unsigned long>(total), static_cast<unsigned long>(powerOns));
+		LOGF("Start #%lu since first flash: %lu power loss, %lu brownout, %lu crash/watchdog", static_cast<unsigned long>(starts),
+			 static_cast<unsigned long>(powerLosses), static_cast<unsigned long>(brownouts), static_cast<unsigned long>(crashes));
 	}
 
 	const char* resetReasonName(esp_reset_reason_t reason)
@@ -102,8 +111,10 @@ namespace
 		{
 			lastUptimeLog = uptime;
 			const uint32_t minutes = static_cast<uint32_t>(uptime / 60000);
-			LOGF("Up %luh%02lum, free heap %lu, WiFi RSSI %d", static_cast<unsigned long>(minutes / 60),
-				 static_cast<unsigned long>(minutes % 60), static_cast<unsigned long>(ESP.getFreeHeap()), WiFi.RSSI());
+			LOGF("Up %luh%02lum, free heap %lu, WiFi RSSI %d; starts %lu (power loss %lu, brownout %lu, crash %lu)",
+				 static_cast<unsigned long>(minutes / 60), static_cast<unsigned long>(minutes % 60),
+				 static_cast<unsigned long>(ESP.getFreeHeap()), WiFi.RSSI(), static_cast<unsigned long>(starts),
+				 static_cast<unsigned long>(powerLosses), static_cast<unsigned long>(brownouts), static_cast<unsigned long>(crashes));
 		}
 		if (!bootMarkedGood && uptime >= SAFE_MODE_STABLE_SECONDS * 1000ULL)
 		{
