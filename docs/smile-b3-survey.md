@@ -19,6 +19,7 @@ batteries (11.468kWh, BMS V1.67), AC-coupled 5kWp PV, UK G99.  Serial numbers ar
 | **Inverter frequency 0x041C** | 0.01Hz/bit | 0.1Hz/bit as listed |
 | **Cell voltage 0x0107/0x010A** | 0.01V/bit (321 = 3.21V) | 0.001V/bit as listed |
 | **Cell temperature 0x010D/0x0110** | 0.1°C/bit | 0.001 as listed |
+| **Inverter temperature 0x0435** | 0.01°C/bit (2620 = 26.2°C) | 0.1 as listed |
 | **Dispatch reactive power 0x0883-4** | 32000 (= none) | 0 (the guide's example) - see below |
 | **Max power** | the inverter caps at ~2,980W battery-side / ~2,800W AC (60A) whatever you ask | the battery's own 5,140W (0x012C/D) |
 
@@ -247,7 +248,7 @@ system was at 10% SOC, idle, at night.
 | `0431` | INVERTER_HOME_R_PV6_VOLTAGE | `55 03 04 31 00 01` | `55 03 02 00 00` | 0 V |  |
 | `0432` | INVERTER_HOME_R_PV6_CURRENT | `55 03 04 32 00 01` | `55 03 02 00 00` | 0 A |  |
 | `0433` | INVERTER_HOME_R_PV6_POWER_1 | `55 03 04 33 00 02` | `55 03 04 00 00 00 00` | 0 W |  |
-| `0435` | INVERTER_HOME_R_INVERTER_TEMP | `55 03 04 35 00 01` | `55 03 02 0a 3c` | 262 D | 0.1°C/bit (raw 262 = 26.2°C) |
+| `0435` | INVERTER_HOME_R_INVERTER_TEMP | `55 03 04 35 00 01` | `55 03 02 0a 3c` | 262 D | **0.01°C/bit** (raw 2620 = 26.2°C); the list says 0.1 |
 | `0436` | INVERTER_HOME_R_INVERTER_WARNING_1_1 | `55 03 04 36 00 02` | `55 03 04 00 00 00 00` | 0 |  |
 | `0438` | INVERTER_HOME_R_INVERTER_WARNING_2_1 | `55 03 04 38 00 02` | `55 03 04 00 00 00 00` | 0 |  |
 | `043A` | INVERTER_HOME_R_INVERTER_FAULT_1_1 | `55 03 04 3a 00 02` | `55 03 04 00 00 00 00` | 0 |  |

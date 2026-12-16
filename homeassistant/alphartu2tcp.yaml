@@ -1,0 +1,147 @@
+# AlphaRTU2TCP - AlphaESS over Modbus TCP: a starting point for Home Assistant.
+# Copy into your config's packages folder (homeassistant: packages: !include_dir_named packages),
+# change host to your AlphaRTU2TCP's address, and restart.  Tested on a SMILE-B3 (HA 2026.11).
+# Register details and scaling: AlphaRTU2TCP docs/smile-b3-survey.md.
+# Remove this file and restart Home Assistant to take it all away.
+
+modbus:
+  - name: alphartu2tcp
+    type: tcp
+    host: 192.168.1.145
+    port: 502
+    timeout: 5
+    delay: 1
+    sensors:
+      - name: AlphaESS battery SOC
+        unique_id: alphartu2tcp_battery_soc
+        slave: 85
+        address: 258            # 0x0102, 0.1%/bit
+        input_type: holding
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "%"
+        device_class: battery
+        state_class: measurement
+        scan_interval: 10
+      - name: AlphaESS battery power
+        unique_id: alphartu2tcp_battery_power
+        slave: 85
+        address: 294            # 0x0126, + discharging / - charging (battery side, DC)
+        input_type: holding
+        data_type: int16
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: AlphaESS battery voltage
+        unique_id: alphartu2tcp_battery_voltage
+        slave: 85
+        address: 256            # 0x0100, 0.1V/bit
+        input_type: holding
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: V
+        device_class: voltage
+        state_class: measurement
+        scan_interval: 30
+      - name: AlphaESS grid power
+        unique_id: alphartu2tcp_grid_power
+        slave: 85
+        address: 33             # 0x0021, int32, + import / - export
+        input_type: holding
+        data_type: int32
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: AlphaESS grid voltage
+        unique_id: alphartu2tcp_grid_voltage
+        slave: 85
+        address: 20             # 0x0014, 0.1V/bit on a B3 (the V1.23 list says 1V)
+        input_type: holding
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: V
+        device_class: voltage
+        state_class: measurement
+        scan_interval: 10
+      - name: AlphaESS grid frequency
+        unique_id: alphartu2tcp_grid_frequency
+        slave: 85
+        address: 26             # 0x001A, 0.01Hz/bit
+        input_type: holding
+        data_type: uint16
+        scale: 0.01
+        precision: 2
+        unit_of_measurement: Hz
+        device_class: frequency
+        state_class: measurement
+        scan_interval: 30
+      - name: AlphaESS PV meter power
+        unique_id: alphartu2tcp_pv_power
+        slave: 85
+        address: 161            # 0x00A1, int32, AC-coupled solar
+        input_type: holding
+        data_type: int32
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: AlphaESS inverter power
+        unique_id: alphartu2tcp_inverter_power
+        slave: 85
+        address: 1037           # 0x040D: low register of 0x040C, which a B3 fills with an int16
+        input_type: holding
+        data_type: int16
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+      - name: AlphaESS inverter temperature
+        unique_id: alphartu2tcp_inverter_temperature
+        slave: 85
+        address: 1077           # 0x0435, 0.01°C/bit on a B3 (the V1.23 list says 0.1)
+        input_type: holding
+        data_type: int16
+        scale: 0.01
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 60
+      - name: AlphaESS dispatch active
+        unique_id: alphartu2tcp_dispatch_active
+        slave: 85
+        address: 2176           # 0x0880, 1 = an external dispatch is in control
+        input_type: holding
+        data_type: uint16
+        scan_interval: 10
+
+template:
+  - sensor:
+      - name: AlphaESS house load
+        unique_id: alphartu2tcp_house_load
+        unit_of_measurement: W
+        device_class: power
+        state_class: measurement
+        # grid + inverter AC + AC-coupled PV.  (grid + battery + PV counts conversion loss as load.)
+        state: >
+          {{ (states('sensor.alphaess_grid_power') | int(0))
+           + (states('sensor.alphaess_inverter_power') | int(0))
+           + (states('sensor.alphaess_pv_meter_power') | int(0)) }}
+        availability: >
+          {{ has_value('sensor.alphaess_grid_power') and has_value('sensor.alphaess_inverter_power')
+             and has_value('sensor.alphaess_pv_meter_power') }}
+      - name: AlphaESS grid current
+        unique_id: alphartu2tcp_grid_current
+        unit_of_measurement: A
+        device_class: current
+        state_class: measurement
+        # The B3's meter reports 0 for current, so I = P / V.  Negative while exporting.
+        state: >
+          {% set v = states('sensor.alphaess_grid_voltage') | float(0) %}
+          {{ ((states('sensor.alphaess_grid_power') | float(0)) / v) | round(2) if v > 0 else 0 }}
+        availability: "{{ has_value('sensor.alphaess_grid_power') and has_value('sensor.alphaess_grid_voltage') }}"
