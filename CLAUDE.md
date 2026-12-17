@@ -48,8 +48,15 @@ history contains a leaked credential).  Shared code (RS485, OTA, safe mode) is d
 the two repos for now; a shared PlatformIO library is the fix if that starts to hurt.
 
 ## Design decisions
-- **No MQTT, no register map.**  Firmware only knows the registers the panel and dispatch need
-  (`src/Alpha.h`).  Don't grow it into a second Alpha2MQTT.
+- **No MQTT, no register map for clients.**  Modbus TCP clients get raw registers; the firmware
+  doesn't publish named values.  Don't grow it into a second Alpha2MQTT.
+- **The panel manages the inverter** (Dan, 2026-12-17): like a SMILE5's own display - dispatch
+  modes, time of use, system setup, inverter LAN, grid code, faults, clock.  A curated allow-list
+  in `src/Ui.cpp`, never a general register editor.  Never offered: Modbus address/baud
+  (0x080F/0x0810 - cut our own link), battery MOS 0x012E, 0x1100 reset/restart (4 = factory
+  reset; Dan chose no inverter restart), the factory/test block 0x1108-0x1118, EMS DOs.  Settings
+  are written one register (or u32 pair) at a time and read back - never the 0x0800 block.
+  Register facts: docs/smile-b3-survey.md; texts/lookups: src/AlphaText.cpp (AlphaESS V1.39).
 - **AlphaBus** (`src/AlphaBus.cpp`) is the only way to the inverter: panel and every TCP client
   share a register cache (REGISTER_CACHE_SECONDS = 10, matching AlphaESS's own 10s refresh).
   Writes always go through and drop the written registers from the cache.

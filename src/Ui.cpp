@@ -201,6 +201,8 @@ namespace
 		bool (*onLeave)();					// false = don't leave yet (it pushed a confirm)
 	};
 
+	void openSub(uint8_t which);		// Defined with the menu tables
+
 	void openMenu(const Menu* m)
 	{
 		Frame f;
@@ -295,7 +297,7 @@ namespace
 	struct Editor
 	{
 		char title[COLS + 1] = "";
-		Field fields[8];
+		Field fields[12];
 		uint8_t count = 0;
 		uint8_t focus = 0;
 		const char* footer = "SET save   BACK cancel";
@@ -383,7 +385,7 @@ namespace
 			{
 				end++;
 			}
-			char texts[4][COLS + 1];
+			char texts[4][COLS + 1];		// Up to 4 fields share a row (HH:MM-HH:MM, a.b.c.d)
 			int16_t width = 0;
 			for (uint8_t j = i; j < end && j - i < 4; j++)
 			{
@@ -949,6 +951,7 @@ namespace
 
 	// Long text pages scroll; shared by faults and help.
 	const char* const* textPage = nullptr;		// Help: static lines
+	const char* textPageTitle = "";
 	uint8_t textPageCount = 0;
 
 	const char* const POWER_CYCLE_HELP[] = {
@@ -1164,6 +1167,7 @@ namespace
 	void openHelp(uint8_t)
 	{
 		textPage = POWER_CYCLE_HELP;
+		textPageTitle = "Power-cycle";
 		textPageCount = sizeof(POWER_CYCLE_HELP) / sizeof(POWER_CYCLE_HELP[0]);
 		openPage(PageId::help);
 	}
@@ -1180,18 +1184,370 @@ namespace
 		openPage(PageId::activeDispatch);
 	}
 
+
+	// ==========================================================================================
+	// Inverter settings written one at a time (system setup): read on entering the menu,
+	// edited, confirmed, written as that register (or 32-bit pair) only, then read back.
+	// ==========================================================================================
+	struct RegSetting
+	{
+		const char* title;
+		uint16_t reg;
+		uint8_t words;				// 1 = u16, 2 = u32 (high word first)
+		FieldKind kind;				// watts, percent, choice or number
+		int32_t min, max, step;
+		const char* const* choices;	// FieldKind::choice
+		const char* unit;			// FieldKind::number
+		const char* warn1;			// Shown on the confirm screen ("" for none)
+		const char* warn2;
+	};
+
+	const char* const SYSTEM_MODES[] = { "-", "AC", "DC", "Hybrid" };
+	const char* const CT_TYPES[] = { "Grid+PV CT", "Grid CT,PV mtr", "Grid mtr,PV CT", "Grid+PV meter" };
+
+	const RegSetting REG_SETTINGS[] = {
+		{ "AC PV size", 0x0803, 2, FieldKind::watts, 0, 50000, 100, nullptr, "", "AC-coupled solar", "(on-grid inverter)" },
+		{ "DC PV size", 0x0801, 2, FieldKind::watts, 0, 50000, 100, nullptr, "", "Solar on this", "inverter (hybrid)" },
+		{ "Max feed-in", 0x0800, 1, FieldKind::percent, 0, 100, 1, nullptr, "", "Export limit, % of", "PV size (DNO limit)" },
+		{ "System mode", 0x0805, 1, FieldKind::choice, 1, 3, 1, SYSTEM_MODES, "", "Must match how it's", "wired. B3: AC" },
+		{ "Meter / CT", 0x0806, 1, FieldKind::choice, 0, 3, 1, CT_TYPES, "", "Must match the", "meters/CTs fitted" },
+		{ "Grid CT ratio", 0x0001, 1, FieldKind::number, 0, 9999, 1, nullptr, "", "Wrong ratio = wrong", "grid readings" },
+		{ "PV CT ratio", 0x0081, 1, FieldKind::number, 0, 9999, 1, nullptr, "", "Wrong ratio = wrong", "PV readings" },
+		{ "Battery ready", 0x0807, 1, FieldKind::choice, 0, 1, 1, ON_OFF, "", "AlphaESS 'battery", "ready' flag" },
+	};
+	constexpr uint8_t REG_SETTING_COUNT = sizeof(REG_SETTINGS) / sizeof(REG_SETTINGS[0]);
+	int32_t regValue[REG_SETTING_COUNT] = {};
+	bool regOk[REG_SETTING_COUNT] = {};
+
+	bool readRegSetting(uint8_t i)
+	{
+		const RegSetting& r = REG_SETTINGS[i];
+		uint16_t v[2] = {};
+		regOk[i] = bus::read(r.reg, r.words, v, false) == ModbusResult::ok;
+		regValue[i] = r.words == 2 ? static_cast<int32_t>((static_cast<uint32_t>(v[0]) << 16) | v[1]) : v[0];
+		return regOk[i];
+	}
+
+	void systemLoad()
+	{
+		showBusy("System setup", "Reading inverter");
+		for (uint8_t i = 0; i < REG_SETTING_COUNT; i++)
+		{
+			if (inverter::online()) readRegSetting(i);
+			else regOk[i] = false;
+		}
+		discardKeys();
+	}
+
+	void regText(uint8_t i, int32_t value, char* out, size_t size)
+	{
+		const RegSetting& r = REG_SETTINGS[i];
+		switch (r.kind)
+		{
+		case FieldKind::watts: formatWatts(out, size, value); break;
+		case FieldKind::percent: snprintf(out, size, "%ld%%", static_cast<long>(value)); break;
+		case FieldKind::choice:
+			if (value >= r.min && value <= r.max) snprintf(out, size, "%s", r.choices[value]);
+			else snprintf(out, size, "?%ld", static_cast<long>(value));
+			break;
+		default: snprintf(out, size, "%ld%s", static_cast<long>(value), r.unit); break;
+		}
+	}
+
+	void regSettingValue(uint8_t i, char* out, size_t size)
+	{
+		if (!regOk[i]) { snprintf(out, size, "-"); return; }
+		regText(i, regValue[i], out, size);
+	}
+
+	uint8_t regChoice = 0;
+	int32_t regNewValue = 0;
+
+	void regConfirmed()
+	{
+		const RegSetting& r = REG_SETTINGS[regChoice];
+		showBusy(r.title, "Writing to inverter");
+		ModbusResult w;
+		if (r.words == 2)
+		{
+			const uint16_t v[2] = { static_cast<uint16_t>(static_cast<uint32_t>(regNewValue) >> 16), static_cast<uint16_t>(regNewValue & 0xFFFF) };
+			w = bus::writeMultiple(r.reg, v, 2);
+		}
+		else
+		{
+			w = bus::writeSingle(r.reg, static_cast<uint16_t>(regNewValue));
+		}
+		const bool readBack = w == ModbusResult::ok && readRegSetting(regChoice);
+		popTo(Kind::menu);
+		char now[COLS + 1];
+		regText(regChoice, regValue[regChoice], now, sizeof(now));
+		LOGF("Setting %s (0x%04X) -> %ld: write %s, now %s", r.title, r.reg, static_cast<long>(regNewValue),
+			 w == ModbusResult::ok ? "ok" : modbusResultShort(w), readBack ? now : "unread");
+		if (readBack && regValue[regChoice] == regNewValue) showResult(r.title, "Saved, read back:", now);
+		else if (w != ModbusResult::ok) showResult(r.title, "Write failed:", modbusResultShort(w));
+		else showResult(r.title, "Written, but the", "inverter now has:", readBack ? now : "(can't read)");
+		discardKeys();
+	}
+
+	void regEdited()
+	{
+		const RegSetting& r = REG_SETTINGS[regChoice];
+		regNewValue = editor.fields[0].value;
+		char was[COLS + 1], will[COLS + 1], l0[64];
+		regText(regChoice, regValue[regChoice], was, sizeof(was));
+		regText(regChoice, regNewValue, will, sizeof(will));
+		snprintf(l0, sizeof(l0), "%s -> %s", was, will);
+		askConfirm(r.title, regConfirmed, l0, r.warn1, r.warn2);
+	}
+
+	void openRegSetting(uint8_t i)
+	{
+		if (!regOk[i]) { systemLoad(); return; }
+		const RegSetting& r = REG_SETTINGS[i];
+		regChoice = i;
+		newEditor(r.title, regEdited, "SET next   BACK cancel");
+		addField(r.title, r.kind, regValue[i], r.min, r.max, r.step, r.kind == FieldKind::choice, ':', r.choices, r.unit);
+		openEditor();
+	}
+
+	void advancedWarned()
+	{
+		pop();				// The warning
+		openSub(6);			// Advanced system settings
+	}
+
+	void openAdvanced(uint8_t)
+	{
+		askConfirm("Advanced", advancedWarned, "These must match how", "the system is wired.", "Wrong = bad readings", "");
+	}
+
+	// ==========================================================================================
+	// Inverter network (its LAN port): 0x0808 method, 0x0809-0x080E IP / mask / gateway
+	// ==========================================================================================
+	uint16_t netRegs[7] = {};		// method, ip hi/lo, mask hi/lo, gateway hi/lo
+	bool netLoaded = false;
+
+	void networkLoad()
+	{
+		showBusy("Inverter LAN", "Reading inverter");
+		netLoaded = inverter::online() && bus::read(0x0808, 7, netRegs, false) == ModbusResult::ok;
+		discardKeys();
+	}
+
+	void formatIp(char* out, size_t size, uint16_t hi, uint16_t lo)
+	{
+		snprintf(out, size, "%u.%u.%u.%u", hi >> 8, hi & 0xFF, lo >> 8, lo & 0xFF);
+	}
+
+	void netValue(uint8_t which, char* out, size_t size)
+	{
+		if (!netLoaded) { snprintf(out, size, "-"); return; }
+		if (which == 0) snprintf(out, size, "%s", netRegs[0] == 0 ? "DHCP" : netRegs[0] == 1 ? "Static" : "?");
+		else formatIp(out, size, netRegs[1 + (which - 1) * 2], netRegs[2 + (which - 1) * 2]);
+	}
+
+	void networkWritten(const char* title, bool ok)
+	{
+		uint16_t back[7] = {};
+		const bool readBack = ok && bus::read(0x0808, 7, back, false) == ModbusResult::ok;
+		const bool same = readBack && memcmp(back, netRegs, sizeof(netRegs)) == 0;
+		if (readBack) memcpy(netRegs, back, sizeof(netRegs));
+		popTo(Kind::menu);
+		LOGF("Inverter LAN: write %s, read-back %s", ok ? "ok" : "failed", same ? "matches" : "differs");
+		if (same) showResult(title, "Saved and read back.", "The inverter may need", "a minute to change");
+		else showResult(title, ok ? "Written, but read-" : "Write failed", ok ? "back differs" : "", "");
+		discardKeys();
+	}
+
+	void dhcpConfirmed()
+	{
+		showBusy("Inverter LAN", "Writing to inverter");
+		netRegs[0] = 0;
+		networkWritten("Use DHCP", bus::writeSingle(0x0808, 0) == ModbusResult::ok);
+	}
+
+	void openUseDhcp(uint8_t)
+	{
+		if (!netLoaded) { networkLoad(); return; }
+		askConfirm("Use DHCP", dhcpConfirmed, "Set the inverter's", "LAN to get its address", "automatically (DHCP)?");
+	}
+
+	void staticConfirmed()
+	{
+		showBusy("Inverter LAN", "Writing to inverter");
+		uint16_t v[7];
+		v[0] = 1;
+		for (uint8_t a = 0; a < 3; a++)
+		{
+			const Field* f = &editor.fields[a * 4];
+			v[1 + a * 2] = static_cast<uint16_t>((f[0].value << 8) | f[1].value);
+			v[2 + a * 2] = static_cast<uint16_t>((f[2].value << 8) | f[3].value);
+		}
+		memcpy(netRegs, v, sizeof(v));
+		networkWritten("Static IP", bus::writeMultiple(0x0808, v, 7) == ModbusResult::ok);
+	}
+
+	void staticEdited()
+	{
+		char ip[20], l1[40];
+		snprintf(ip, sizeof(ip), "%ld.%ld.%ld.%ld", static_cast<long>(editor.fields[0].value), static_cast<long>(editor.fields[1].value),
+				 static_cast<long>(editor.fields[2].value), static_cast<long>(editor.fields[3].value));
+		snprintf(l1, sizeof(l1), "IP %s", ip);
+		askConfirm("Static IP", staticConfirmed, "Set a fixed address?", l1, "AlphaRTU2TCP's bridge", "needs 192.168.50.x");
+	}
+
+	void addIp(const char* label, uint16_t hi, uint16_t lo)
+	{
+		addField(label, FieldKind::number, hi >> 8, 0, 255, 1, true);
+		addField(nullptr, FieldKind::number, hi & 0xFF, 0, 255, 1, true, '.');
+		addField(nullptr, FieldKind::number, lo >> 8, 0, 255, 1, true, '.');
+		addField(nullptr, FieldKind::number, lo & 0xFF, 0, 255, 1, true, '.');
+	}
+
+	void openStatic(uint8_t)
+	{
+		if (!netLoaded) { networkLoad(); return; }
+		newEditor("Static IP", staticEdited, "SET next   BACK cancel");
+		addIp("IP", netRegs[1], netRegs[2]);
+		addIp("Mask", netRegs[3], netRegs[4]);
+		addIp("Gw", netRegs[5], netRegs[6]);
+		openEditor();
+	}
+
+	// ==========================================================================================
+	// Grid code (safety standard), 0x1000.  The trip settings 0x1001-0x101B are read before and
+	// after, so the result can say what the inverter changed with it.
+	// ==========================================================================================
+	constexpr uint16_t SAFETY_START = 0x1000;
+	constexpr uint16_t SAFETY_COUNT = 28;
+	uint16_t safety[SAFETY_COUNT] = {};
+	bool safetyLoaded = false;
+	const char* gridNames[48] = {};
+	uint8_t gridNameCount = 0;
+	uint16_t gridChosen = 0;
+
+	void gridLoad()
+	{
+		showBusy("Grid code", "Reading inverter");
+		safetyLoaded = inverter::online() && bus::read(SAFETY_START, SAFETY_COUNT, safety, false) == ModbusResult::ok;
+		discardKeys();
+	}
+
+	void gridCurrentValue(uint8_t, char* out, size_t size)
+	{
+		if (!safetyLoaded) { snprintf(out, size, "-"); return; }
+		const char* name = alphatext::gridCodeName(safety[0]);
+		if (name) snprintf(out, size, "%s", name);
+		else snprintf(out, size, "code %u", safety[0]);
+	}
+
+	void gridConfirmed()
+	{
+		showBusy("Grid code", "Writing to inverter");
+		uint16_t before[SAFETY_COUNT];
+		memcpy(before, safety, sizeof(before));
+		const ModbusResult w = bus::writeSingle(SAFETY_START, gridChosen);
+		delay(2000);		// Give the inverter time to load the standard's trip settings
+		const bool readBack = w == ModbusResult::ok && bus::read(SAFETY_START, SAFETY_COUNT, safety, false) == ModbusResult::ok;
+		uint8_t changed = 0;
+		for (uint8_t i = 1; readBack && i < SAFETY_COUNT; i++)
+		{
+			if (safety[i] != before[i])
+			{
+				changed++;
+				LOGF("Grid code: 0x%04X %u -> %u", SAFETY_START + i, before[i], safety[i]);
+			}
+		}
+		popTo(Kind::menu);
+		const char* name = alphatext::gridCodeName(safety[0]);
+		char l0[40], l1[40];
+		snprintf(l0, sizeof(l0), "Now: %s (%u)", name ? name : "?", safety[0]);
+		snprintf(l1, sizeof(l1), "%u trip setting%s changed", changed, changed == 1 ? "" : "s");
+		LOGF("Grid code %u -> %u: write %s, %u trip settings changed", before[0], safety[0], w == ModbusResult::ok ? "ok" : "failed", changed);
+		if (w != ModbusResult::ok) showResult("Grid code", "Write failed:", modbusResultShort(w));
+		else if (!readBack) showResult("Grid code", "Written; can't read", "it back - check");
+		else showResult("Grid code", l0, l1, safety[0] == gridChosen ? "" : "NOT what was chosen");
+		discardKeys();
+	}
+
+	void gridSecondWarning()
+	{
+		pop();		// The first warning
+		char l0[40];
+		const char* name = alphatext::gridCodeName(gridChosen);
+		snprintf(l0, sizeof(l0), "Change to %s?", name ? name : "?");
+		askConfirm("Grid code", gridConfirmed, l0, alphatext::gridCodeDescription(gridChosen), "Last chance: SET to", "write, BACK to stop");
+	}
+
+	void gridEdited()
+	{
+		gridChosen = alphatext::gridCodeAt(static_cast<size_t>(editor.fields[0].value));
+		if (gridChosen == safety[0])
+		{
+			pop();
+			return;		// Nothing to do
+		}
+		askConfirm("WARNING", gridSecondWarning, "The grid code is part", "of your DNO approval.", "Change it only if", "approved.  SET: go on");
+	}
+
+	void openGridChoose(uint8_t)
+	{
+		if (!safetyLoaded) { gridLoad(); return; }
+		gridNameCount = 0;
+		uint8_t current = 0;
+		for (size_t i = 0; i < alphatext::gridCodeCount() && gridNameCount < sizeof(gridNames) / sizeof(gridNames[0]); i++)
+		{
+			const uint16_t code = alphatext::gridCodeAt(i);
+			if (code == safety[0]) current = gridNameCount;
+			gridNames[gridNameCount++] = alphatext::gridCodeName(code);
+		}
+		newEditor("Grid code", gridEdited, "SET next   BACK cancel");
+		addField("Standard", FieldKind::choice, current, 0, gridNameCount - 1, 1, true, ':', gridNames);
+		openEditor();
+	}
+
+	// Trip settings, view only.  Names follow AlphaESS V1.39; on a B3 some values don't look like
+	// the documented fields, so they are shown raw.
+	const char* const SAFETY_NAMES[SAFETY_COUNT] = {
+		"Grid code", "Safety test", "Mode en hi", "Mode en lo", "Start slope", "Phase", "PF x0.01", "VoltW start",
+		"VoltW stop", "Bat power", "Inv power", "Ovp x0.1V", "Ovp ms", "Ovp10 x0.1V", "Ovp10 s", "Uvp x0.1V",
+		"Uvp ms", "Uvp2 x0.1V", "Uvp2 ms", "Ofp x0.01Hz", "Ofp ms", "Ofp2 x0.01Hz", "Ofp2 ms", "Ufp x0.01Hz",
+		"Ufp ms", "Ufp2 x0.01Hz", "Ufp2 ms", "Ovp2 x0.1V" };
+	char tripText[SAFETY_COUNT + 1][COLS + 1];
+	const char* tripLines[SAFETY_COUNT + 1];
+
+	void openTrips(uint8_t)
+	{
+		if (!safetyLoaded) gridLoad();
+		for (uint8_t i = 0; i < SAFETY_COUNT; i++)
+		{
+			char name[16];
+			strlcpy(name, SAFETY_NAMES[i], sizeof(name));
+			char line[40];
+			snprintf(line, sizeof(line), "%04X %-12s%u", SAFETY_START + i, name, safety[i]);
+			strlcpy(tripText[i], line, COLS + 1);
+			tripLines[i] = tripText[i];
+		}
+		strlcpy(tripText[SAFETY_COUNT], "Raw values, view only", COLS + 1);
+		tripLines[SAFETY_COUNT] = tripText[SAFETY_COUNT];
+		textPage = tripLines;
+		textPageTitle = "Trip settings";
+		textPageCount = safetyLoaded ? SAFETY_COUNT + 1 : 0;
+		openPage(PageId::help);
+	}
+
 	// ==========================================================================================
 	// Menu tables
 	// ==========================================================================================
-	extern const Menu DISPATCH_MENU, OTHER_MODES_MENU, TOU_MENU, CLOCK_MENU, DEVICE_MENU;
-
-	void openSub(uint8_t which);
 
 	const Item MAIN_ITEMS[] = {
 		{ "Dispatch", openSub, 0, nullptr },
 		{ "Time of use", openSub, 1, nullptr },
 		{ "Faults & status", openFaults, 0, nullptr },
 		{ "Clock", openSub, 2, nullptr },
+		{ "System setup", openSub, 5, nullptr },
+		{ "Inverter LAN", openSub, 7, nullptr },
+		{ "Grid code", openSub, 8, nullptr },
 		{ "AlphaRTU2TCP", openSub, 3, nullptr },
 	};
 	const Menu MAIN_MENU = { "Menu", MAIN_ITEMS, sizeof(MAIN_ITEMS) / sizeof(MAIN_ITEMS[0]), nullptr, nullptr };
@@ -1241,9 +1597,44 @@ namespace
 	};
 	const Menu DEVICE_MENU = { "AlphaRTU2TCP", DEVICE_ITEMS, sizeof(DEVICE_ITEMS) / sizeof(DEVICE_ITEMS[0]), nullptr, nullptr };
 
+	const Item SYSTEM_ITEMS[] = {
+		{ "AC PV size", openRegSetting, 0, regSettingValue },
+		{ "DC PV size", openRegSetting, 1, regSettingValue },
+		{ "Max feed-in", openRegSetting, 2, regSettingValue },
+		{ "Advanced...", openAdvanced, 0, nullptr },
+	};
+	const Menu SYSTEM_MENU = { "System setup", SYSTEM_ITEMS, sizeof(SYSTEM_ITEMS) / sizeof(SYSTEM_ITEMS[0]), systemLoad, nullptr };
+
+	const Item ADVANCED_ITEMS[] = {
+		{ "System mode", openRegSetting, 3, regSettingValue },
+		{ "Meter/CT", openRegSetting, 4, regSettingValue },
+		{ "Grid CT ratio", openRegSetting, 5, regSettingValue },
+		{ "PV CT ratio", openRegSetting, 6, regSettingValue },
+		{ "Battery ready", openRegSetting, 7, regSettingValue },
+	};
+	const Menu ADVANCED_MENU = { "Advanced", ADVANCED_ITEMS, sizeof(ADVANCED_ITEMS) / sizeof(ADVANCED_ITEMS[0]), nullptr, nullptr };
+
+	const Item NETWORK_ITEMS[] = {
+		{ "Method", openUseDhcp, 0, netValue },
+		{ "IP", openStatic, 1, netValue },
+		{ "Mask", openStatic, 2, netValue },
+		{ "Gw", openStatic, 3, netValue },
+		{ "Use DHCP", openUseDhcp, 0, nullptr },
+		{ "Set static...", openStatic, 0, nullptr },
+	};
+	const Menu NETWORK_MENU = { "Inverter LAN", NETWORK_ITEMS, sizeof(NETWORK_ITEMS) / sizeof(NETWORK_ITEMS[0]), networkLoad, nullptr };
+
+	const Item GRID_ITEMS[] = {
+		{ "Current", openGridChoose, 0, gridCurrentValue },
+		{ "Change standard", openGridChoose, 0, nullptr },
+		{ "Trip settings", openTrips, 0, nullptr },
+	};
+	const Menu GRID_MENU = { "Grid code", GRID_ITEMS, sizeof(GRID_ITEMS) / sizeof(GRID_ITEMS[0]), gridLoad, nullptr };
+
 	void openSub(uint8_t which)
 	{
-		static const Menu* const SUBS[] = { &DISPATCH_MENU, &TOU_MENU, &CLOCK_MENU, &DEVICE_MENU, &OTHER_MODES_MENU };
+		static const Menu* const SUBS[] = { &DISPATCH_MENU, &TOU_MENU, &CLOCK_MENU, &DEVICE_MENU, &OTHER_MODES_MENU,
+											&SYSTEM_MENU, &ADVANCED_MENU, &NETWORK_MENU, &GRID_MENU };
 		openMenu(SUBS[which]);
 	}
 
@@ -1409,7 +1800,7 @@ namespace
 				break;
 			}
 			case PageId::clock: drawHeader("Clock"); drawClock(); break;
-			case PageId::help: drawHeader("Power-cycle"); drawScrolling(textPage, textPageCount, f.top); break;
+			case PageId::help: drawHeader(textPageTitle); drawScrolling(textPage, textPageCount, f.top); break;
 			default: break;
 			}
 			break;
