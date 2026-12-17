@@ -28,6 +28,7 @@ Module map:
 
 #include "config.h"
 #include "Buttons.h"
+#include "ClockSync.h"
 #include "Display.h"
 #include "EthBridge.h"
 #include "Inverter.h"
@@ -145,6 +146,7 @@ void setup()
 	ui::begin(safeMode);
 	net::begin();
 	netlog::begin();
+	clocksync::begin();
 
 	if (safeMode)
 	{
@@ -169,6 +171,7 @@ void loop()
 			bridge::loop();
 			modbustcp::loop();
 			inverter::loop();
+			clocksync::loop();
 		}
 		ui::loop();
 	}

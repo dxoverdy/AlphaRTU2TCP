@@ -105,6 +105,18 @@ constexpr uint8_t SAFE_MODE_CRASH_THRESHOLD = 3;
 constexpr uint32_t SAFE_MODE_STABLE_SECONDS = 60;
 
 // ---------------------------------------------------------------------------------------------
+// Inverter clock (src/ClockSync.h).  How often to sync is a menu setting (default every 24h).
+// ---------------------------------------------------------------------------------------------
+// The time zone the inverter's clock should show, as a POSIX TZ string.  UTC by default: UK
+// time-of-use tariffs (Economy 7, Octopus...) run on UTC all year.  UK local time with BST:
+// "GMT0BST,M3.5.0/1,M10.5.0".
+#define CLOCK_TIMEZONE "UTC0"
+#define CLOCK_NTP_SERVER_1 "pool.ntp.org"
+#define CLOCK_NTP_SERVER_2 "time.cloudflare.com"
+// Only write the clock if it is at least this far out (seconds).
+constexpr uint32_t CLOCK_SYNC_MIN_DRIFT_SECONDS = 2;
+
+// ---------------------------------------------------------------------------------------------
 // Diagnostics (serial output at 115200 baud, and over the network - see src/NetLog.h)
 // ---------------------------------------------------------------------------------------------
 // Log readable over WiFi: nc <DEVICE_NAME>.local 23.  Read-only.  The history (start-up messages

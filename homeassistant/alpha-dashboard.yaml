@@ -1,0 +1,346 @@
+# Home Assistant 2026.11 dashboard "Alpha" (url path alpha-rtu) for an AlphaESS SMILE-B3.
+# Built-in cards only - no HACS or custom cards needed.
+# Entity names come from AlphaRTU2TCP's homeassistant/alphartu2tcp.yaml.
+title: Alpha
+views:
+- type: sections
+  title: Now
+  path: now
+  icon: mdi:flash
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Power flow
+      heading_style: title
+      icon: mdi:transit-connection-variant
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.alpha_system_fault
+        state_not: '0'
+      card:
+        type: markdown
+        title: System fault
+        content: The inverter is reporting system fault code **{{ states('sensor.alpha_system_fault')
+          }}**. Check the front panel or AlphaCloud for details.
+    - type: conditional
+      conditions:
+      - condition: state
+        entity: sensor.alpha_dispatch_start
+        state: '1'
+      card:
+        type: entities
+        title: 'Dispatch active (power: + discharge / - charge)'
+        entities:
+        - entity: sensor.alpha_dispatch_power
+          name: Power
+        - entity: sensor.alpha_dispatch_soc
+          name: Target SOC
+        - entity: sensor.alpha_dispatch_time
+          name: Duration
+        - entity: sensor.alpha_dispatch_mode
+          name: Mode
+    - type: energy-distribution
+      link_dashboard: false
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: heading
+      heading: Battery
+      heading_style: title
+      icon: mdi:home-battery
+    - type: gauge
+      entity: sensor.alpha_battery_soc
+      name: Battery
+      min: 0
+      max: 100
+      needle: true
+      severity:
+        red: 0
+        yellow: 20
+        green: 50
+      grid_options:
+        columns: full
+    - type: tile
+      entity: sensor.alpha_battery_power_charging
+      name: Charging
+      icon: mdi:battery-arrow-up
+      color: green
+    - type: tile
+      entity: sensor.alpha_battery_power_discharging
+      name: Discharging
+      icon: mdi:battery-arrow-down
+      color: orange
+    - type: heading
+      heading: Live power
+      heading_style: title
+      icon: mdi:flash
+    - type: tile
+      entity: sensor.alpha_load
+      name: House load
+      icon: mdi:home-lightning-bolt
+      color: blue
+    - type: tile
+      entity: sensor.alpha_solar_power
+      name: Solar
+      icon: mdi:solar-power
+      color: amber
+    - type: tile
+      entity: sensor.alpha_grid_power_importing
+      name: Grid import
+      icon: mdi:transmission-tower-import
+      color: red
+    - type: tile
+      entity: sensor.alpha_grid_power_exporting
+      name: Grid export
+      icon: mdi:transmission-tower-export
+      color: green
+    - type: tile
+      entity: sensor.alpha_inverter_power
+      name: Inverter
+      icon: mdi:sine-wave
+      color: purple
+    - type: tile
+      entity: sensor.alpha_battery_power
+      name: Battery (+out / -in)
+      icon: mdi:battery-sync
+      color: teal
+  - type: grid
+    cards:
+    - type: heading
+      heading: Today
+      heading_style: title
+      icon: mdi:calendar-today
+    - type: tile
+      entity: sensor.alpha_utility_meter_daily_total_solar_power
+      name: Solar
+      icon: mdi:solar-power
+      color: amber
+    - type: tile
+      entity: sensor.alpha_utility_meter_daily_total_load
+      name: House
+      icon: mdi:home
+      color: blue
+    - type: tile
+      entity: sensor.alpha_utility_meter_daily_total_grid_import
+      name: Grid import
+      icon: mdi:transmission-tower-import
+      color: red
+    - type: tile
+      entity: sensor.alpha_utility_meter_daily_total_grid_export
+      name: Grid export
+      icon: mdi:transmission-tower-export
+      color: green
+    - type: tile
+      entity: sensor.alpha_utility_meter_daily_total_battery_charge
+      name: Charged
+      icon: mdi:battery-arrow-up
+      color: green
+    - type: tile
+      entity: sensor.alpha_utility_meter_daily_total_battery_discharge
+      name: Discharged
+      icon: mdi:battery-arrow-down
+      color: orange
+    - type: history-graph
+      title: Last 6 hours
+      hours_to_show: 6
+      grid_options:
+        columns: full
+      entities:
+      - entity: sensor.alpha_load
+        name: House
+      - entity: sensor.alpha_solar_power
+        name: Solar
+      - entity: sensor.alpha_grid_power
+        name: Grid
+      - entity: sensor.alpha_battery_power
+        name: Battery
+- type: sections
+  title: Today
+  path: today
+  icon: mdi:chart-areaspline
+  max_columns: 2
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Today's power
+      heading_style: title
+      icon: mdi:chart-line
+    - type: history-graph
+      title: Power over 24 hours (W)
+      hours_to_show: 24
+      grid_options:
+        columns: full
+        rows: 6
+      entities:
+      - entity: sensor.alpha_solar_power
+        name: Solar
+      - entity: sensor.alpha_load
+        name: House load
+      - entity: sensor.alpha_grid_power_importing
+        name: Grid import
+      - entity: sensor.alpha_grid_power_exporting
+        name: Grid export
+      - entity: sensor.alpha_battery_power_charging
+        name: Battery charging
+      - entity: sensor.alpha_battery_power_discharging
+        name: Battery discharging
+    - type: history-graph
+      title: Battery level over 24 hours
+      hours_to_show: 24
+      grid_options:
+        columns: full
+        rows: 4
+      entities:
+      - entity: sensor.alpha_battery_soc
+        name: Battery SOC
+    - type: statistics-graph
+      title: Hourly average power, last 7 days
+      days_to_show: 7
+      period: hour
+      stat_types:
+      - mean
+      chart_type: line
+      grid_options:
+        columns: full
+      entities:
+      - entity: sensor.alpha_solar_power
+        name: Solar
+      - entity: sensor.alpha_load
+        name: House load
+      - entity: sensor.alpha_grid_power
+        name: Grid
+      - entity: sensor.alpha_battery_power
+        name: Battery
+  - type: grid
+    column_span: 2
+    cards:
+    - type: heading
+      heading: Energy
+      heading_style: title
+      icon: mdi:lightning-bolt
+    - type: energy-date-selection
+      grid_options:
+        columns: full
+    - type: energy-usage-graph
+      title: Energy use
+      grid_options:
+        columns: full
+    - type: energy-solar-graph
+      title: Solar production
+      grid_options:
+        columns: full
+    - type: energy-distribution
+      title: Energy flow
+      link_dashboard: false
+    - type: energy-sources-table
+      title: Sources
+- type: sections
+  title: Details
+  path: details
+  icon: mdi:information-outline
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Grid
+      heading_style: title
+      icon: mdi:transmission-tower
+    - type: entities
+      entities:
+      - entity: sensor.alpha_grid_power
+        name: Power (+ import / - export)
+      - entity: sensor.alpha_grid_voltage
+        name: Voltage
+      - entity: sensor.alpha_grid_current
+        name: Current
+      - entity: sensor.alpha_grid_frequency
+        name: Frequency
+    - type: heading
+      heading: Solar (AC-coupled)
+      heading_style: title
+      icon: mdi:solar-power
+    - type: entities
+      entities:
+      - entity: sensor.alpha_solar_power
+        name: Power
+      - entity: sensor.alpha_solar_voltage
+        name: Voltage
+      - entity: sensor.alpha_solar_frequency
+        name: Frequency
+  - type: grid
+    cards:
+    - type: heading
+      heading: Inverter
+      heading_style: title
+      icon: mdi:sine-wave
+    - type: entities
+      entities:
+      - entity: sensor.alpha_inverter_power
+        name: Power
+      - entity: sensor.alpha_inverter_voltage
+        name: Voltage
+      - entity: sensor.alpha_inverter_current
+        name: Current
+      - entity: sensor.alpha_inverter_frequency
+        name: Frequency
+      - entity: sensor.alpha_inverter_temperature
+        name: Temperature
+      - entity: sensor.alpha_system_fault
+        name: System fault (0 = none)
+    - type: heading
+      heading: Battery
+      heading_style: title
+      icon: mdi:home-battery
+    - type: entities
+      entities:
+      - entity: sensor.alpha_battery_soc
+        name: State of charge
+      - entity: sensor.alpha_battery_power
+        name: Power (+ discharge / - charge)
+      - entity: sensor.alpha_battery_voltage
+        name: Voltage
+      - entity: sensor.alpha_battery_current
+        name: Current
+    - type: heading
+      heading: Dispatch
+      heading_style: title
+      icon: mdi:remote
+    - type: entities
+      entities:
+      - entity: sensor.alpha_dispatch_start
+        name: Active (1 = yes)
+      - entity: sensor.alpha_dispatch_power
+        name: Power (+ discharge / - charge)
+      - entity: sensor.alpha_dispatch_soc
+        name: Target SOC
+      - entity: sensor.alpha_dispatch_time
+        name: Duration
+      - entity: sensor.alpha_dispatch_mode
+        name: Mode
+  - type: grid
+    cards:
+    - type: heading
+      heading: Lifetime totals
+      heading_style: title
+      icon: mdi:counter
+    - type: entities
+      entities:
+      - entity: sensor.alpha_system_total_solar_energy
+        name: Solar generated
+      - entity: sensor.alpha_system_total_energy_imported_from_grid
+        name: Imported from grid
+      - entity: sensor.alpha_system_total_energy_exported_to_grid
+        name: Exported to grid
+      - entity: sensor.alpha_battery_total_charge_energy
+        name: Battery charged
+      - entity: sensor.alpha_battery_total_discharge_energy
+        name: Battery discharged
+      - entity: sensor.alpha_reimann_load
+        name: House load (since HA started counting)

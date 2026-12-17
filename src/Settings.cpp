@@ -26,6 +26,10 @@ namespace
 		s.dischargeMinutes = clampValue<uint16_t>(s.dischargeMinutes, 1, settings::MAX_DURATION_MINUTES);
 		s.chargeSoc = clampValue<uint8_t>(s.chargeSoc, 0, 100);
 		s.dischargeSoc = clampValue<uint8_t>(s.dischargeSoc, 0, 100);
+		if (s.clockSyncHours != 0 && s.clockSyncHours != 1 && s.clockSyncHours != 6 && s.clockSyncHours != 12)
+		{
+			s.clockSyncHours = 24;
+		}
 		if (s.screenTimeoutSeconds != 0)
 		{
 			s.screenTimeoutSeconds = clampValue<uint16_t>(s.screenTimeoutSeconds, 10, 3600);
@@ -47,10 +51,12 @@ namespace settings
 		current.dischargeSoc = prefs.getUChar("disSoc", defaults.dischargeSoc);
 		current.maxWatts = prefs.getUShort("maxW", defaults.maxWatts);
 		current.screenTimeoutSeconds = prefs.getUShort("scrTo", defaults.screenTimeoutSeconds);
+		current.clockSyncHours = prefs.getUChar("clkH", defaults.clockSyncHours);
 		validate(current);
-		LOGF("Settings: charge %uW %umin %u%%, discharge %uW %umin %u%%, max %uW, screen %us",
+		LOGF("Settings: charge %uW %umin %u%%, discharge %uW %umin %u%%, max %uW, screen %us, clock sync %uh",
 			 current.chargeWatts, current.chargeMinutes, current.chargeSoc, current.dischargeWatts,
-			 current.dischargeMinutes, current.dischargeSoc, current.maxWatts, current.screenTimeoutSeconds);
+			 current.dischargeMinutes, current.dischargeSoc, current.maxWatts, current.screenTimeoutSeconds,
+			 current.clockSyncHours);
 	}
 
 	Settings& get()
@@ -70,6 +76,7 @@ namespace settings
 		prefs.putUChar("disSoc", current.dischargeSoc);
 		prefs.putUShort("maxW", current.maxWatts);
 		prefs.putUShort("scrTo", current.screenTimeoutSeconds);
+		prefs.putUChar("clkH", current.clockSyncHours);
 		LOGF("Settings saved");
 	}
 }

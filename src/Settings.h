@@ -15,6 +15,7 @@ struct Settings
 	uint8_t dischargeSoc = 10;			// Discharge until this SOC
 	uint16_t maxWatts = 3000;			// Ceiling for charge/discharge power in the menu
 	uint16_t screenTimeoutSeconds = 120;	// 0 = never sleep
+	uint8_t clockSyncHours = 24;		// Set the inverter's clock from internet time every N hours; 0 = off
 };
 
 namespace settings
