@@ -8,7 +8,6 @@
 namespace
 {
 	constexpr uint8_t FN_READ_HOLDING = 0x03;
-	constexpr uint8_t FN_WRITE_SINGLE = 0x06;
 	constexpr uint8_t FN_WRITE_MULTIPLE = 0x10;
 	constexpr uint16_t MAX_READ = 125;		// Modbus limit for 0x03 (the V1.23 document gives no lower one)
 	constexpr uint16_t MAX_WRITE = 123;		// Modbus limit for 0x10
@@ -139,14 +138,13 @@ namespace bus
 		return ModbusResult::ok;
 	}
 
+	// Sent to the inverter as function 16 with one register, never function 06: a SMILE-B3 doesn't
+	// answer function 06 at all (tested 2026-12-17: every 06 write timed out, every 16 write
+	// worked), and AlphaESS's dispatch guide names 0x10 as "the function code for writing".  So a
+	// Modbus TCP client's function 06 works too - the gateway still replies to it as function 06.
 	ModbusResult writeSingle(uint16_t reg, uint16_t value, uint8_t* exceptionCode)
 	{
-		const uint8_t request[] = { FN_WRITE_SINGLE, static_cast<uint8_t>(reg >> 8), static_cast<uint8_t>(reg & 0xFF),
-									static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value & 0xFF) };
-		uint8_t reply[ModbusRtu::MAX_PDU];
-		size_t replyLength = 0;
-		forget(reg, 1);
-		return send(request, sizeof(request), reply, replyLength, exceptionCode);
+		return writeMultiple(reg, &value, 1, exceptionCode);
 	}
 
 	ModbusResult writeMultiple(uint16_t start, const uint16_t* values, uint16_t count, uint8_t* exceptionCode)

@@ -91,6 +91,13 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   | 0x0860 / 0x0861 | charge period 2, start / stop minute | 0 / 0 |
 
   The hours are in 0x0851-0x0854 (discharge) and 0x0856-0x0859 (charge).
+- **Function 06 (write single register) gets no answer at all** - every 06 write timed out, every
+  function 16 write worked, as AlphaESS's dispatch guide implies ("the function code for writing is
+  0x10").  AlphaRTU2TCP turns 06 into a one-register 16.  With that, G99 -> G98 -> G99 worked: the
+  grid code changed to 20 and back, and none of the other 27 safety registers changed (G98 and
+  G99 Type A share protection settings).
+- **The battery won't discharge below the backup reserve** (0x0850, 11% here) in any dispatch
+  mode: modes 3, 4 and 5 left it idle at 10.4%.
 - **Registers outside the list answer too** (0x0200 returned a value) rather than with an exception.
 - **A dispatch survives a gateway restart**: a 240s, 3000W charge kept charging while
   AlphaRTU2TCP restarted 60s in, and ended on the inverter's own timer at 241s.

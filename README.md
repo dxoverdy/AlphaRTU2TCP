@@ -30,7 +30,7 @@ How it works:
 
 The front panel's Network page shows `gateway` (answering over RS485) or `inverter` (forwarded).
 
-**Supported functions:** 03 read holding registers (up to 125 at a time), 06 write single register, 16 write multiple registers - the ones in AlphaESS's documentation.  Others get exception 01.  If the inverter doesn't answer, the client gets exception 0B; while AlphaRTU2TCP is still looking for the inverter, 0A.
+**Supported functions:** 03 read holding registers (up to 125 at a time), 06 write single register, 16 write multiple registers.  Others get exception 01.  If the inverter doesn't answer, the client gets exception 0B; while AlphaRTU2TCP is still looking for the inverter, 0A.  **A SMILE-B3 doesn't answer function 06 itself**, so AlphaRTU2TCP sends every single-register write on as a one-register function 16 and replies to your client as function 06 - single writes from Home Assistant and the like just work.
 
 **The RS485 link is slow compared to a network.** Each request takes tens to hundreds of milliseconds, and requests from every client and the front panel are queued one at a time.  To help:
 - **Register values are cached for 10 seconds** (AlphaESS's own systems refresh at most every 10s), shared by all clients and the front panel, so asking for the same registers again within 10s costs nothing.  Writes always go to the inverter and clear the written registers from the cache.  `REGISTER_CACHE_SECONDS` in `include/config.h`.

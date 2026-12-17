@@ -77,8 +77,8 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
   2026-12-16: 3000W/120s and 1000W/45s charges ran and ended on time; 0 vs 32000 made no difference.
 - **W5500 has no auto-MDIX** (WIZnet confirm); nor does the inverter.  Straight cable = no link;
   needs a crossover.
-- **Gateway functions:** 03 (max 125 regs), 06, 10 only - AlphaESS's V1.23 document lists only
-  these and gives no lower read limit.  The inverter's real per-read limit is untested.
+- **Gateway functions:** 03 (max 125 regs, the B3 manages 125 in ~306ms), 06, 10.  **The B3 doesn't
+  answer 06**, so `bus::writeSingle` sends a one-register 10 (the gateway still replies as 06).
 - **Front panel:** first key press only wakes the screen; buttons sampled by a 10ms esp_timer so
   presses aren't lost while RS485 is busy; settings in NVS (`Settings.cpp`).
 - **Pins** (`include/pins.h`) are the same on the 30-pin DevKit V1 and 38-pin DevKitC-style boards
