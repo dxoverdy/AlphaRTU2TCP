@@ -33,9 +33,11 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   (= repo homeassistant/alphartu2tcp.yaml), Energy dashboard configured.  Access: SSH user
   `claude` (key ~/.ssh/claude_pi_ed25519, write to config/packages only, no sudo) and a token in
   the Mac Keychain (`home-assistant-pi-token`).  Modbus YAML sensors can't belong to a device.
-- Next: crossover adapter -> does the cycling stop, does the cloud come back.  Then: restore HA
-  polling (HA restart), dispatch-survives-restart test, HA dashboard (built-in cards vs HACS),
-  settings-menu allow-list.
+- **2026-12-17, crossover in: cloud online, DB9 cycling stopped**, stable since (starts by cause
+  logged).  No native Modbus TCP on the B3 (probed, no answer).  Dispatch survives a gateway
+  restart.  125-register reads work.  Time-period minute registers found (0x085A-0x0861).
+  Load test: 4 clients, ~175 req/s for 60s, all correct (MODBUS_TCP_MAX_CLIENTS raised 2 -> 4).
+- Next: HA dashboard (built-in cards vs HACS), settings-menu allow-list (now with minutes).
 
 ## Where it came from
 Split out of Alpha2MQTT (github.com/dxoverdy/Alpha2MQTT) in Dec 2026.  Alpha2MQTT stays the MQTT
