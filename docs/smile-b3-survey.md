@@ -109,6 +109,10 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   | 19 No battery charge | -1000 | covered the house, never charged (the cap needs solar to show) |
 
   So for modes 3 and 5 the power is a discharge limit, written above 32000.
+- **Network settings (0x0808-0x080E) are accepted but not applied while running.**  Writing
+  static 192.168.50.99 got a normal reply, but the registers kept showing the live DHCP lease
+  (192.168.50.2) and the inverter's LAN didn't change (no link drop, no new DHCP request).  It may
+  only apply them when the EMS restarts.  Set back to DHCP (accepted) straight after.
 - **The battery won't discharge below the backup reserve** (0x0850, 11% here) in any dispatch
   mode: modes 3, 4 and 5 left it idle at 10.4%.
 - **Registers outside the list answer too** (0x0200 returned a value) rather than with an exception.
