@@ -1,14 +1,32 @@
+/*
+Ui.cpp - the front panel: status pages and the menu.
+
+Navigation is a stack of screens: SET/MID/RIGHT go in, BACK/LEFT come out one level.
+Screen kinds:
+	status   - the LEFT/RIGHT status pages (Overview, Network, System)
+	menu     - a list from one of the menu tables below; the right column shows current values
+	edit     - the generic editor: one or more fields (watts, %, time, choice, IP octet...)
+	confirm  - "are you sure" before anything is written to the inverter
+	result   - a short message that times out back to where it came from
+	page     - live pages with their own drawing: active dispatch, faults, clock, help text
+
+Inverter settings (time of use) are read into a working copy when their menu opens, edited
+there, then written back as one block and read back to prove they stuck.
+*/
 #include "Ui.h"
 
 #include <WiFi.h>
 
 #include "config.h"
+#include "Alpha.h"
+#include "AlphaBus.h"
+#include "AlphaText.h"
 #include "Buttons.h"
+#include "ClockSync.h"
 #include "Dispatch.h"
 #include "Display.h"
 #include "EthBridge.h"
 #include "Inverter.h"
-#include "AlphaBus.h"
 #include "Log.h"
 #include "ModbusTcp.h"
 #include "Net.h"
@@ -17,97 +35,42 @@
 
 namespace
 {
-	// ------------------------------------------------------------------------------------------
-	// Layout: header row, rule, five content rows of 10px
-	// ------------------------------------------------------------------------------------------
+	// ==========================================================================================
+	// Layout and basic drawing
+	// ==========================================================================================
 	constexpr int16_t ROW_Y[] = { 12, 22, 32, 42, 52 };
 	constexpr uint8_t ROWS = 5;
-	constexpr uint32_t STATUS_REDRAW_MS = 1000;
+	constexpr uint8_t COLS = display::COLUMNS;
+	constexpr uint32_t REDRAW_MS = 500;
 	constexpr uint32_t RESULT_SHOW_MS = 4000;
 
-	enum class State { status, menu, edit, confirm, result };
-	enum class MenuId { main, settings };
-	enum class Action { none, charge, discharge, stop, saveSetting, restart };
-
-	enum class FieldKind { watts, hours, minutes, percent, seconds };
-
-	struct Field
-	{
-		const char* label;		// nullptr: shares the previous field's row (e.g. minutes after hours)
-		FieldKind kind;
-		int32_t value;
-		int32_t min;
-		int32_t max;
-		int32_t step;
-		bool wraps;
-	};
-
-	struct Editor
-	{
-		const char* title = "";
-		Field fields[4];
-		uint8_t count = 0;
-		uint8_t focus = 0;
-		Action action = Action::none;
-		uint8_t settingIndex = 0;		// Which setting, for Action::saveSetting
-	};
-
-	struct MenuItem
-	{
-		const char* label;
-	};
-
-	const MenuItem MAIN_MENU[] = { { "Force charge" }, { "Force discharge" }, { "Stop: normal mode" }, { "Settings" } };
-	constexpr uint8_t MAIN_MENU_COUNT = sizeof(MAIN_MENU) / sizeof(MAIN_MENU[0]);
-
-	enum SettingIndex : uint8_t
-	{
-		SET_CHARGE_W, SET_CHARGE_TIME, SET_CHARGE_SOC, SET_DISCHARGE_W, SET_DISCHARGE_TIME, SET_DISCHARGE_SOC,
-		SET_MAX_W, SET_SCREEN_TIMEOUT, SET_RESTART, SETTING_COUNT
-	};
-	const char* const SETTING_LABELS[SETTING_COUNT] = {
-		"Charge power", "Charge time", "Charge to SOC", "Dischg power", "Dischg time", "Dischg to SOC",
-		"Max power", "Screen off", "Restart device"
-	};
-
-	const char* const PAGE_TITLES[] = { "Overview", "Network", "System" };
-	constexpr uint8_t PAGE_COUNT = 3;
-
-	bool safe = false;
-	State state = State::status;
-	uint8_t page = 0;
-	MenuId menuId = MenuId::main;
-	uint8_t menuIndex = 0;
-	uint8_t menuTop = 0;
-	Editor editor;
-	char resultLines[3][display::COLUMNS + 1] = {};
-	uint32_t resultShownAt = 0;
-	State resultReturnTo = State::status;
-
-	uint32_t lastActivity = 0;
-	uint32_t lastDraw = 0;
-	bool dirty = true;
+	Adafruit_SH1106G& g() { return display::gfx(); }
 	bool blink = false;
 
-	// ------------------------------------------------------------------------------------------
-	// Drawing helpers
-	// ------------------------------------------------------------------------------------------
-	Adafruit_SH1106G& g() { return display::gfx(); }
-
+	// Header: title on the left; flags on the right:
+	//   * alive   R inverter answering on RS485   W WiFi   E Ethernet link
+	//   G gateway (answering Modbus TCP ourselves) / N forwarding to the inverter's own server
+	//   digit: Modbus TCP clients connected
 	void drawHeader(const char* title)
 	{
 		g().setTextColor(SH110X_WHITE);
 		g().setCursor(0, 0);
-		g().print(title);
-		char flags[5];
-		snprintf(flags, sizeof(flags), "%c%c%c%c", blink ? '*' : ' ', net::wifiConnected() ? 'W' : ' ',
-				 bridge::linkUp() ? 'E' : ' ', modbustcp::clientCount() ? 'T' : ' ');
-		g().setCursor(display::WIDTH - 24, 0);
+		char shortTitle[16];		// 15 characters, so the title never runs into the flags
+		strlcpy(shortTitle, title, sizeof(shortTitle));
+		g().print(shortTitle);
+		const modbustcp::State st = modbustcp::state();
+		const uint8_t clients = modbustcp::clientCount();
+		char flags[8];
+		snprintf(flags, sizeof(flags), "%c%c%c%c%c%c", blink ? '*' : ' ', inverter::online() ? 'R' : ' ',
+				 net::wifiConnected() ? 'W' : ' ', bridge::linkUp() ? 'E' : ' ',
+				 st == modbustcp::State::forwarded ? 'N' : st == modbustcp::State::gateway ? 'G' : ' ',
+				 clients ? static_cast<char>('0' + (clients > 9 ? 9 : clients)) : ' ');
+		g().setCursor(display::WIDTH - 6 * 6, 0);
 		g().print(flags);
 		g().drawFastHLine(0, 9, display::WIDTH, SH110X_WHITE);
 	}
 
-	// A row with left-aligned and right-aligned text; inverted when highlighted.
+	// A row with left- and right-aligned text; inverted when highlighted.
 	void drawRow(uint8_t row, const char* left, const char* right = nullptr, bool highlight = false)
 	{
 		if (row >= ROWS)
@@ -134,6 +97,12 @@ namespace
 		g().setTextColor(SH110X_WHITE);
 	}
 
+	void drawFooter(const char* text)
+	{
+		g().setCursor(0, ROW_Y[ROWS - 1] + 2);
+		g().print(text);
+	}
+
 	void formatWatts(char* out, size_t size, int32_t watts)
 	{
 		if (watts >= 10000 || watts <= -10000)
@@ -151,200 +120,234 @@ namespace
 		snprintf(out, size, "%02lu:%02lu", static_cast<unsigned long>(minutes / 60), static_cast<unsigned long>(minutes % 60));
 	}
 
-	// ------------------------------------------------------------------------------------------
-	// Status pages
-	// ------------------------------------------------------------------------------------------
-	void drawOverview()
+	// ==========================================================================================
+	// Screen stack
+	// ==========================================================================================
+	enum class Kind : uint8_t { status, menu, edit, confirm, result, page };
+	enum class PageId : uint8_t { none, activeDispatch, faults, clock, help };
+
+	struct Menu;
+
+	struct Frame
 	{
-		const inverter::Snapshot& s = inverter::snapshot();
-		char right[24];
-		if (!inverter::online() || !s.valid)
+		Kind kind = Kind::status;
+		const Menu* menu = nullptr;
+		PageId page = PageId::none;
+		uint8_t index = 0;		// Selected row (menus) / status page number
+		uint8_t top = 0;		// First visible row (menus, scrolling pages)
+	};
+
+	constexpr uint8_t STACK_DEPTH = 8;
+	Frame stack[STACK_DEPTH];
+	uint8_t depth = 1;			// stack[0] is always the status pages
+	bool safe = false;
+	bool dirty = true;
+	uint32_t lastActivity = 0;
+	uint32_t lastDraw = 0;
+
+	Frame& top() { return stack[depth - 1]; }
+
+	void push(const Frame& f)
+	{
+		if (depth < STACK_DEPTH)
 		{
-			drawRow(0, inverter::online() ? "Waiting for data" : "Inverter offline");
-			drawRow(1, inverter::statusText());
-			if (inverter::serialNumber()[0])
-			{
-				drawRow(3, inverter::serialNumber());
-			}
-			return;
+			stack[depth++] = f;
 		}
-
-		snprintf(right, sizeof(right), "%.1f%%", s.socTenths / 10.0);
-		drawRow(0, inverter::modeName(s.mode), right);
-
-		// SOC bar
-		const int16_t barWidth = static_cast<int16_t>(((display::WIDTH - 4) * static_cast<int32_t>(s.socTenths > 1000 ? 1000 : s.socTenths)) / 1000);
-		g().drawRect(0, ROW_Y[1], display::WIDTH, 7, SH110X_WHITE);
-		g().fillRect(2, ROW_Y[1] + 2, barWidth, 3, SH110X_WHITE);
-
-		formatWatts(right, sizeof(right), abs(s.batteryWatts));
-		drawRow(2, s.batteryWatts > 0 ? "Battery out" : s.batteryWatts < 0 ? "Battery in" : "Battery idle", right);
-		formatWatts(right, sizeof(right), abs(s.gridWatts));
-		drawRow(3, s.gridWatts > 0 ? "Grid import" : s.gridWatts < 0 ? "Grid export" : "Grid", right);
-
-		char solar[12], load[12], line[display::COLUMNS + 1];
-		formatWatts(solar, sizeof(solar), s.solarWatts);
-		formatWatts(load, sizeof(load), s.loadWatts);
-		snprintf(line, sizeof(line), "Sun %s", solar);
-		snprintf(right, sizeof(right), "Load %s", load);
-		drawRow(4, line, right);
+		dirty = true;
 	}
 
-	void drawNetwork()
+	void pop()
 	{
-		char right[24];
-		if (net::wifiConnected())
+		if (depth > 1)
 		{
-			snprintf(right, sizeof(right), "%ddBm", WiFi.RSSI());
-			drawRow(0, "WiFi", right);
-			drawRow(1, WiFi.localIP().toString().c_str());
+			depth--;
 		}
-		else
-		{
-			drawRow(0, "WiFi", "connecting");
-		}
-		snprintf(right, sizeof(right), "%u client%s", modbustcp::clientCount(), modbustcp::clientCount() == 1 ? "" : "s");
-		drawRow(2, "TCP 502", modbustcp::state() == modbustcp::State::gateway ? right : modbustcp::stateName());
-		// Ethernet: the inverter's address once it has one, otherwise the link state.
-		const IPAddress client = bridge::clientIp();
-		drawRow(3, "Inverter", !bridge::started() ? "no Ethernet" : static_cast<uint32_t>(client) ? client.toString().c_str()
-												 : bridge::linkUp() ? "link up" : "no link");
-		drawRow(4, "Modbus TCP", modbustcp::stateName());
+		dirty = true;
 	}
 
-	void drawSystem()
+	void popTo(Kind kind)		// Pop until the top is of this kind (or only the status pages remain)
 	{
-		char right[24];
-		drawRow(0, "Firmware", FW_VERSION);
-		const uint64_t up = uptimeMs() / 1000;
-		snprintf(right, sizeof(right), "%lud %02lu:%02lu", static_cast<unsigned long>(up / 86400),
-				 static_cast<unsigned long>((up / 3600) % 24), static_cast<unsigned long>((up / 60) % 60));
-		drawRow(1, "Uptime", right);
-		if (inverter::online())
+		while (depth > 1 && top().kind != kind)
 		{
-			snprintf(right, sizeof(right), "%lu baud", static_cast<unsigned long>(bus::baudRate()));
+			depth--;
 		}
-		else
-		{
-			snprintf(right, sizeof(right), "searching");
-		}
-		drawRow(2, "Modbus", right);
-		drawRow(3, "SN", inverter::serialNumber()[0] ? inverter::serialNumber() : "-");
-		// How much the cache is saving the RS485 link.
-		const bus::Stats& st = bus::stats();
-		const uint32_t reads = st.transactions + st.cacheHits;
-		snprintf(right, sizeof(right), "%lu%% hit", static_cast<unsigned long>(reads ? (st.cacheHits * 100ULL) / reads : 0));
-		drawRow(4, "Cache", right);
+		dirty = true;
 	}
 
-	// ------------------------------------------------------------------------------------------
+	void goHome()
+	{
+		depth = 1;
+		stack[0].index = 0;
+		dirty = true;
+	}
+
+	// ==========================================================================================
 	// Menus
-	// ------------------------------------------------------------------------------------------
-	uint8_t menuCount()
+	// ==========================================================================================
+	struct Item
 	{
-		return menuId == MenuId::main ? MAIN_MENU_COUNT : static_cast<uint8_t>(SETTING_COUNT);
-	}
+		const char* label;
+		void (*open)(uint8_t arg);			// What SET does
+		uint8_t arg;
+		void (*value)(uint8_t arg, char* out, size_t size);	// Right column, or nullptr
+	};
 
-	void settingValueText(uint8_t index, char* out, size_t size)
+	struct Menu
 	{
-		const Settings& s = settings::get();
-		switch (index)
+		const char* title;
+		const Item* items;
+		uint8_t count;
+		void (*onEnter)();					// e.g. read the inverter's settings; nullptr if none
+		bool (*onLeave)();					// false = don't leave yet (it pushed a confirm)
+	};
+
+	void openMenu(const Menu* m)
+	{
+		Frame f;
+		f.kind = Kind::menu;
+		f.menu = m;
+		push(f);
+		if (m->onEnter)
 		{
-		case SET_CHARGE_W: formatWatts(out, size, s.chargeWatts); break;
-		case SET_CHARGE_TIME: formatDuration(out, size, s.chargeMinutes); break;
-		case SET_CHARGE_SOC: snprintf(out, size, "%u%%", s.chargeSoc); break;
-		case SET_DISCHARGE_W: formatWatts(out, size, s.dischargeWatts); break;
-		case SET_DISCHARGE_TIME: formatDuration(out, size, s.dischargeMinutes); break;
-		case SET_DISCHARGE_SOC: snprintf(out, size, "%u%%", s.dischargeSoc); break;
-		case SET_MAX_W: formatWatts(out, size, s.maxWatts); break;
-		case SET_SCREEN_TIMEOUT:
-			if (s.screenTimeoutSeconds == 0) snprintf(out, size, "never");
-			else snprintf(out, size, "%us", s.screenTimeoutSeconds);
-			break;
-		default: out[0] = '\0'; break;
+			m->onEnter();
 		}
 	}
 
-	void drawMenu()
+	void openPage(PageId id)
 	{
-		const uint8_t count = menuCount();
-		if (menuIndex < menuTop) menuTop = menuIndex;
-		if (menuIndex >= menuTop + ROWS) menuTop = menuIndex - ROWS + 1;
-		for (uint8_t row = 0; row < ROWS && menuTop + row < count; row++)
-		{
-			const uint8_t i = menuTop + row;
-			char value[12] = "";
-			const char* label;
-			if (menuId == MenuId::main)
-			{
-				label = MAIN_MENU[i].label;
-			}
-			else
-			{
-				label = SETTING_LABELS[i];
-				settingValueText(i, value, sizeof(value));
-			}
-			drawRow(row, label, value, i == menuIndex);
-		}
+		Frame f;
+		f.kind = Kind::page;
+		f.page = id;
+		push(f);
 	}
 
-	// ------------------------------------------------------------------------------------------
-	// Editors
-	// ------------------------------------------------------------------------------------------
-	void addField(const char* label, FieldKind kind, int32_t value, int32_t min, int32_t max, int32_t step, bool wraps = false)
+	// ==========================================================================================
+	// Result and confirm screens
+	// ==========================================================================================
+	char resultTitle[COLS + 1] = "";
+	char resultLines[3][COLS + 1] = {};
+	uint32_t resultShownAt = 0;
+
+	void showResult(const char* title, const char* l0, const char* l1 = "", const char* l2 = "")
+	{
+		strlcpy(resultTitle, title, sizeof(resultTitle));
+		strlcpy(resultLines[0], l0 ? l0 : "", sizeof(resultLines[0]));
+		strlcpy(resultLines[1], l1 ? l1 : "", sizeof(resultLines[1]));
+		strlcpy(resultLines[2], l2 ? l2 : "", sizeof(resultLines[2]));
+		resultShownAt = millis();
+		Frame f;
+		f.kind = Kind::result;
+		push(f);
+	}
+
+	char confirmTitle[COLS + 1] = "";
+	char confirmLines[4][COLS + 1] = {};
+	void (*confirmYes)() = nullptr;
+
+	void askConfirm(const char* title, void (*onYes)(), const char* l0, const char* l1 = "", const char* l2 = "", const char* l3 = "")
+	{
+		strlcpy(confirmTitle, title, sizeof(confirmTitle));
+		strlcpy(confirmLines[0], l0, sizeof(confirmLines[0]));
+		strlcpy(confirmLines[1], l1, sizeof(confirmLines[1]));
+		strlcpy(confirmLines[2], l2, sizeof(confirmLines[2]));
+		strlcpy(confirmLines[3], l3, sizeof(confirmLines[3]));
+		confirmYes = onYes;
+		Frame f;
+		f.kind = Kind::confirm;
+		push(f);
+	}
+
+	// "Working..." straight away, because RS485 writes take a moment.
+	void showBusy(const char* title, const char* line)
+	{
+		g().clearDisplay();
+		drawHeader(title);
+		drawRow(1, line);
+		drawRow(2, "please wait...");
+		display::show();
+	}
+
+	void discardKeys()
+	{
+		KeyEvent e;
+		while (buttons::next(e)) {}
+	}
+
+	// ==========================================================================================
+	// The editor
+	// ==========================================================================================
+	enum class FieldKind : uint8_t { watts, hours, minutes, percent, seconds, choice, number };
+
+	struct Field
+	{
+		const char* label;		// nullptr: shares the previous field's row
+		FieldKind kind;
+		int32_t value;
+		int32_t min;
+		int32_t max;
+		int32_t step;
+		bool wraps;
+		char sep;				// Printed before this field when it shares a row (':' or '-' or '.')
+		const char* const* choices;	// FieldKind::choice: value is an index into this
+		const char* unit;		// FieldKind::number
+	};
+
+	struct Editor
+	{
+		char title[COLS + 1] = "";
+		Field fields[8];
+		uint8_t count = 0;
+		uint8_t focus = 0;
+		const char* footer = "SET save   BACK cancel";
+		void (*done)() = nullptr;	// SET on the editor
+	};
+	Editor editor;
+
+	void newEditor(const char* title, void (*done)(), const char* footer = "SET save   BACK cancel")
+	{
+		editor = Editor();
+		strlcpy(editor.title, title, sizeof(editor.title));
+		editor.done = done;
+		editor.footer = footer;
+	}
+
+	void addField(const char* label, FieldKind kind, int32_t value, int32_t min, int32_t max, int32_t step = 1,
+				  bool wraps = false, char sep = ':', const char* const* choices = nullptr, const char* unit = "")
 	{
 		if (editor.count >= sizeof(editor.fields) / sizeof(editor.fields[0]))
 		{
 			return;
 		}
-		editor.fields[editor.count++] = { label, kind, value < min ? min : (value > max ? max : value), min, max, step, wraps };
+		editor.fields[editor.count++] = { label, kind, value < min ? min : (value > max ? max : value), min, max, step, wraps, sep,
+										  choices, unit };
 	}
 
 	void addDuration(const char* label, uint16_t minutes)
 	{
 		addField(label, FieldKind::hours, minutes / 60, 0, 23, 1, true);
-		addField(nullptr, FieldKind::minutes, minutes % 60, 0, 59, 1, true);
+		addField(nullptr, FieldKind::minutes, minutes % 60, 0, 59, 1, true, ':');
 	}
 
-	uint32_t durationMinutes(uint8_t hoursField)
+	// Two HH:MM times on one row: "HH:MM-HH:MM"
+	void addPeriod(const char* label, uint16_t startH, uint16_t startM, uint16_t stopH, uint16_t stopM)
+	{
+		addField(label, FieldKind::hours, startH, 0, 23, 1, true);
+		addField(nullptr, FieldKind::minutes, startM, 0, 59, 1, true, ':');
+		addField(nullptr, FieldKind::hours, stopH, 0, 23, 1, true, '-');
+		addField(nullptr, FieldKind::minutes, stopM, 0, 59, 1, true, ':');
+	}
+
+	void openEditor()
+	{
+		Frame f;
+		f.kind = Kind::edit;
+		push(f);
+	}
+
+	uint32_t editorDurationMinutes(uint8_t hoursField)
 	{
 		const uint32_t total = editor.fields[hoursField].value * 60 + editor.fields[hoursField + 1].value;
-		return total == 0 ? 1 : total;		// 00:00 would mean "no time at all"
-	}
-
-	void openActionEditor(Action action)
-	{
-		const Settings& s = settings::get();
-		const bool charge = action == Action::charge;
-		editor = Editor();
-		editor.action = action;
-		editor.title = charge ? "Force charge" : "Force discharge";
-		addField("Power", FieldKind::watts, charge ? s.chargeWatts : s.dischargeWatts, settings::MIN_WATTS, s.maxWatts, 1);
-		addDuration("Time", charge ? s.chargeMinutes : s.dischargeMinutes);
-		addField(charge ? "Until SOC" : "Down to SOC", FieldKind::percent, charge ? s.chargeSoc : s.dischargeSoc, 0, 100, 1);
-		state = State::edit;
-	}
-
-	void openSettingEditor(uint8_t index)
-	{
-		Settings& s = settings::get();
-		editor = Editor();
-		editor.action = Action::saveSetting;
-		editor.settingIndex = index;
-		editor.title = SETTING_LABELS[index];
-		switch (index)
-		{
-		case SET_CHARGE_W: addField("Power", FieldKind::watts, s.chargeWatts, settings::MIN_WATTS, s.maxWatts, 1); break;
-		case SET_CHARGE_TIME: addDuration("Time", s.chargeMinutes); break;
-		case SET_CHARGE_SOC: addField("Until SOC", FieldKind::percent, s.chargeSoc, 0, 100, 1); break;
-		case SET_DISCHARGE_W: addField("Power", FieldKind::watts, s.dischargeWatts, settings::MIN_WATTS, s.maxWatts, 1); break;
-		case SET_DISCHARGE_TIME: addDuration("Time", s.dischargeMinutes); break;
-		case SET_DISCHARGE_SOC: addField("Down to SOC", FieldKind::percent, s.dischargeSoc, 0, 100, 1); break;
-		case SET_MAX_W: addField("Max power", FieldKind::watts, s.maxWatts, 100, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 10); break;
-		case SET_SCREEN_TIMEOUT: addField("Off after", FieldKind::seconds, s.screenTimeoutSeconds, 0, 3600, 10); break;
-		default: return;
-		}
-		state = State::edit;
+		return total == 0 ? 1 : total;		// 00:00 would mean no time at all
 	}
 
 	void fieldText(const Field& f, char* out, size_t size)
@@ -359,6 +362,8 @@ namespace
 			if (f.value == 0) snprintf(out, size, "never");
 			else snprintf(out, size, "%lds", static_cast<long>(f.value));
 			break;
+		case FieldKind::choice: snprintf(out, size, "%s", f.choices[f.value]); break;
+		case FieldKind::number: snprintf(out, size, "%ld%s", static_cast<long>(f.value), f.unit); break;
 		}
 	}
 
@@ -372,26 +377,26 @@ namespace
 			g().setCursor(0, y);
 			g().print(editor.fields[i].label);
 
-			// This field plus any that share its row (hours:minutes), right-aligned as a group.
+			// This field plus any that share its row, right-aligned as a group.
 			uint8_t end = i + 1;
 			while (end < editor.count && editor.fields[end].label == nullptr)
 			{
 				end++;
 			}
-			char texts[3][12];
+			char texts[4][COLS + 1];
 			int16_t width = 0;
-			for (uint8_t j = i; j < end; j++)
+			for (uint8_t j = i; j < end && j - i < 4; j++)
 			{
 				fieldText(editor.fields[j], texts[j - i], sizeof(texts[0]));
 				width += static_cast<int16_t>(strlen(texts[j - i])) * 6 + (j > i ? 6 : 0);
 			}
 			int16_t x = display::WIDTH - width - 2;
-			for (uint8_t j = i; j < end; j++)
+			for (uint8_t j = i; j < end && j - i < 4; j++)
 			{
 				if (j > i)
 				{
 					g().setCursor(x, y);
-					g().print(':');
+					g().print(editor.fields[j].sep);
 					x += 6;
 				}
 				const int16_t w = static_cast<int16_t>(strlen(texts[j - i])) * 6;
@@ -407,8 +412,7 @@ namespace
 			}
 			i = end;
 		}
-		g().setCursor(0, ROW_Y[ROWS - 1] + 2);
-		g().print(editor.action == Action::saveSetting ? "SET save   BACK cancel" : "SET next   BACK cancel");
+		drawFooter(editor.footer);
 	}
 
 	void adjustFocused(int direction, uint32_t heldMs)
@@ -431,120 +435,850 @@ namespace
 		f.value = next;
 	}
 
-	// ------------------------------------------------------------------------------------------
-	// Confirm / result
-	// ------------------------------------------------------------------------------------------
-	void showResult(const char* l0, const char* l1, const char* l2, State returnTo)
+	// ==========================================================================================
+	// Status pages
+	// ==========================================================================================
+	const char* const PAGE_TITLES[] = { "Overview", "Network", "System" };
+	constexpr uint8_t PAGE_COUNT = 3;
+
+	void drawOverview()
 	{
-		strlcpy(resultLines[0], l0 ? l0 : "", sizeof(resultLines[0]));
-		strlcpy(resultLines[1], l1 ? l1 : "", sizeof(resultLines[1]));
-		strlcpy(resultLines[2], l2 ? l2 : "", sizeof(resultLines[2]));
-		resultShownAt = millis();
-		resultReturnTo = returnTo;
-		state = State::result;
-	}
-
-	void drawConfirm()
-	{
-		char line[32], watts[12], time[8];
-		switch (editor.action)
+		const inverter::Snapshot& s = inverter::snapshot();
+		char right[24];
+		if (!inverter::online() || !s.valid)
 		{
-		case Action::charge:
-		case Action::discharge:
-			formatWatts(watts, sizeof(watts), editor.fields[0].value);
-			formatDuration(time, sizeof(time), durationMinutes(1));
-			snprintf(line, sizeof(line), "%s at %s", editor.action == Action::charge ? "Charge" : "Discharge", watts);
-			drawRow(0, line);
-			snprintf(line, sizeof(line), "for %s (hh:mm)", time);
-			drawRow(1, line);
-			snprintf(line, sizeof(line), "%s %ld%% SOC", editor.action == Action::charge ? "until" : "down to", static_cast<long>(editor.fields[3].value));
-			drawRow(2, line);
-			break;
-		case Action::stop:
-			drawRow(0, "Stop forced charge/");
-			drawRow(1, "discharge and return");
-			drawRow(2, "to normal mode?");
-			break;
-		case Action::restart:
-			drawRow(0, "Restart device?");
-			break;
-		default:
-			break;
-		}
-		drawRow(4, "SET go     BACK no");
-	}
-
-	void runAction()
-	{
-		// Draw "Sending" now: the register writes take a couple of seconds.
-		g().clearDisplay();
-		drawHeader(editor.title);
-		drawRow(1, "Sending to inverter");
-		drawRow(2, "please wait...");
-		display::show();
-
-		if (editor.action == Action::restart)
-		{
-			delay(200);
-			ESP.restart();
-		}
-
-		if (!inverter::online())
-		{
-			showResult("Inverter offline", inverter::statusText(), "", State::status);
+			drawRow(0, inverter::online() ? "Waiting for data" : "Inverter offline");
+			drawRow(1, inverter::statusText());
+			if (inverter::serialNumber()[0])
+			{
+				drawRow(3, inverter::serialNumber());
+			}
 			return;
 		}
 
-		dispatch::Result result;
-		if (editor.action == Action::stop)
-		{
-			result = dispatch::stop();
-		}
-		else
-		{
-			result = dispatch::start(editor.action == Action::charge ? dispatch::Mode::charge : dispatch::Mode::discharge,
-									 static_cast<uint32_t>(editor.fields[0].value), static_cast<uint8_t>(editor.fields[3].value),
-									 durationMinutes(1) * 60UL);
-		}
+		snprintf(right, sizeof(right), "%.1f%%", s.socTenths / 10.0);
+		drawRow(0, inverter::modeName(s.mode), right);
 
-		if (result.ok)
-		{
-			showResult(editor.action == Action::stop ? "Normal mode" : editor.action == Action::charge ? "Charging" : "Discharging",
-					   editor.action == Action::stop ? "restored" : "started", "", State::status);
-		}
-		else
-		{
-			showResult("Failed:", result.reason, "Check RS485 cable", State::status);
-		}
+		const int16_t barWidth = static_cast<int16_t>(((display::WIDTH - 4) * static_cast<int32_t>(s.socTenths > 1000 ? 1000 : s.socTenths)) / 1000);
+		g().drawRect(0, ROW_Y[1], display::WIDTH, 7, SH110X_WHITE);
+		g().fillRect(2, ROW_Y[1] + 2, barWidth, 3, SH110X_WHITE);
 
-		// Ignore anything pressed while we were busy.
-		KeyEvent discard;
-		while (buttons::next(discard)) {}
+		formatWatts(right, sizeof(right), abs(s.batteryWatts));
+		drawRow(2, s.batteryWatts > 0 ? "Battery out" : s.batteryWatts < 0 ? "Battery in" : "Battery idle", right);
+		formatWatts(right, sizeof(right), abs(s.gridWatts));
+		drawRow(3, s.gridWatts > 0 ? "Grid import" : s.gridWatts < 0 ? "Grid export" : "Grid", right);
+
+		char solar[12], load[12], line[COLS + 1];
+		formatWatts(solar, sizeof(solar), s.solarWatts);
+		formatWatts(load, sizeof(load), s.loadWatts);
+		snprintf(line, sizeof(line), "Sun %s", solar);
+		snprintf(right, sizeof(right), "Load %s", load);
+		drawRow(4, line, right);
 	}
 
-	void saveSetting()
+	void drawNetwork()
+	{
+		char right[24];
+		if (net::wifiConnected())
+		{
+			snprintf(right, sizeof(right), "%ddBm", WiFi.RSSI());
+			drawRow(0, "WiFi", right);
+			drawRow(1, WiFi.localIP().toString().c_str());
+		}
+		else
+		{
+			drawRow(0, "WiFi", "connecting");
+		}
+		snprintf(right, sizeof(right), "%u client%s", modbustcp::clientCount(), modbustcp::clientCount() == 1 ? "" : "s");
+		drawRow(2, "TCP 502", modbustcp::state() == modbustcp::State::gateway ? right : modbustcp::stateName());
+		const IPAddress client = bridge::clientIp();
+		drawRow(3, "Inverter", !bridge::started() ? "no Ethernet" : static_cast<uint32_t>(client) ? client.toString().c_str()
+												 : bridge::linkUp() ? "link up" : "no link");
+		drawRow(4, "Modbus TCP", modbustcp::stateName());
+	}
+
+	void drawSystem()
+	{
+		char right[24];
+		drawRow(0, "Firmware", FW_VERSION);
+		const uint64_t up = uptimeMs() / 1000;
+		snprintf(right, sizeof(right), "%lud %02lu:%02lu", static_cast<unsigned long>(up / 86400),
+				 static_cast<unsigned long>((up / 3600) % 24), static_cast<unsigned long>((up / 60) % 60));
+		drawRow(1, "Uptime", right);
+		if (inverter::online())
+		{
+			snprintf(right, sizeof(right), "%lu baud", static_cast<unsigned long>(bus::baudRate()));
+		}
+		else
+		{
+			snprintf(right, sizeof(right), "searching");
+		}
+		drawRow(2, "RS485", right);
+		drawRow(3, "SN", inverter::serialNumber()[0] ? inverter::serialNumber() : "-");
+		const bus::Stats& st = bus::stats();
+		const uint32_t reads = st.transactions + st.cacheHits;
+		snprintf(right, sizeof(right), "%lu%% hit", static_cast<unsigned long>(reads ? (st.cacheHits * 100ULL) / reads : 0));
+		drawRow(4, "Cache", right);
+	}
+
+	// ==========================================================================================
+	// Dispatch
+	// ==========================================================================================
+	enum class Force : uint8_t { charge, discharge };
+	Force forceKind = Force::charge;
+
+	void forceConfirmed()
+	{
+		showBusy(forceKind == Force::charge ? "Force charge" : "Force discharge", "Sending to inverter");
+		const dispatch::Result r = dispatch::start(forceKind == Force::charge ? dispatch::Mode::charge : dispatch::Mode::discharge,
+												   static_cast<uint32_t>(editor.fields[0].value), static_cast<uint8_t>(editor.fields[3].value),
+												   editorDurationMinutes(1) * 60UL);
+		popTo(Kind::menu);
+		if (r.ok) showResult(editor.title, forceKind == Force::charge ? "Charging" : "Discharging", "started");
+		else showResult(editor.title, "Failed:", r.reason, "Check RS485 cable");
+		discardKeys();
+	}
+
+	void forceEdited()
+	{
+		char watts[12], time[8], l0[40], l1[40], l2[40];		// askConfirm trims to the screen width
+		formatWatts(watts, sizeof(watts), editor.fields[0].value);
+		formatDuration(time, sizeof(time), editorDurationMinutes(1));
+		snprintf(l0, sizeof(l0), "%s at %s", forceKind == Force::charge ? "Charge" : "Discharge", watts);
+		snprintf(l1, sizeof(l1), "for %s (hh:mm)", time);
+		snprintf(l2, sizeof(l2), "%s %ld%% SOC", forceKind == Force::charge ? "until" : "down to", static_cast<long>(editor.fields[3].value));
+		askConfirm(editor.title, forceConfirmed, l0, l1, l2);
+	}
+
+	void openForce(uint8_t arg)
+	{
+		const Settings& s = settings::get();
+		forceKind = static_cast<Force>(arg);
+		const bool charge = forceKind == Force::charge;
+		newEditor(charge ? "Force charge" : "Force discharge", forceEdited, "SET next   BACK cancel");
+		addField("Power", FieldKind::watts, charge ? s.chargeWatts : s.dischargeWatts, settings::MIN_WATTS, s.maxWatts);
+		addDuration("Time", charge ? s.chargeMinutes : s.dischargeMinutes);
+		addField(charge ? "Until SOC" : "Down to SOC", FieldKind::percent, charge ? s.chargeSoc : s.dischargeSoc, 0, 100);
+		openEditor();
+	}
+
+	// The other dispatch modes.  AlphaESS don't say which way the power value counts for these.
+	// Tested on a SMILE-B3 (2026-12-17, at night): mode 3 with +1000W held discharge at 957W and
+	// mode 5 with +500W at 460W - so + is a discharge limit.  Mode 7 and (at night) 6 charged from
+	// the grid at full rate, 1 kept the battery idle, 19 ran self-consumption.  Not yet tested:
+	// mode 4, and 19's charge cap (needs daytime solar).
+	struct ModeInfo
+	{
+		uint8_t mode;
+		const char* name;
+		const char* help1;
+		const char* help2;
+		int8_t powerSign;		// 0 = takes no power; -1 = charge side; +1 = discharge side
+		const char* powerLabel;
+	};
+	const ModeInfo OTHER_MODES[] = {
+		{ 1, "PV-only charging", "Battery won't power", "the house; charges", 0, nullptr },
+		{ 3, "Load following", "Self-consumption with", "a discharge limit", +1, "Max out" },
+		{ 4, "Maximise output", "Battery adds to solar", "for max AC output", 0, nullptr },
+		{ 5, "Normal + limit", "Normal mode with a", "discharge limit", +1, "Max out" },
+		{ 6, "Optimise consumptn", "Solar charges first,", "grid tops it up", 0, nullptr },
+		{ 7, "Charge from grid", "Charge the battery", "from the grid only", 0, nullptr },
+		{ 19, "No battery charge", "Self-consumption,", "charging capped", -1, "Max in" },
+	};
+	constexpr uint8_t OTHER_MODE_COUNT = sizeof(OTHER_MODES) / sizeof(OTHER_MODES[0]);
+	uint8_t modeChoice = 0;
+
+	void modeConfirmed()
+	{
+		const ModeInfo& m = OTHER_MODES[modeChoice];
+		showBusy(m.name, "Sending to inverter");
+		const uint8_t timeField = m.powerSign ? 1 : 0;
+		const int32_t watts = m.powerSign ? m.powerSign * editor.fields[0].value : 0;
+		const dispatch::Result r = dispatch::startMode(m.mode, watts, 0, editorDurationMinutes(timeField) * 60UL);
+		popTo(Kind::menu);
+		if (r.ok) showResult(m.name, "Started");
+		else showResult(m.name, "Failed:", r.reason);
+		discardKeys();
+	}
+
+	void modeEdited()
+	{
+		const ModeInfo& m = OTHER_MODES[modeChoice];
+		char time[8], l2[COLS + 1];
+		formatDuration(time, sizeof(time), editorDurationMinutes(m.powerSign ? 1 : 0));
+		if (m.powerSign)
+		{
+			char watts[12];
+			formatWatts(watts, sizeof(watts), editor.fields[0].value);
+			snprintf(l2, sizeof(l2), "%s %s, %s", m.powerLabel, watts, time);
+		}
+		else
+		{
+			snprintf(l2, sizeof(l2), "for %s (hh:mm)", time);
+		}
+		askConfirm(m.name, modeConfirmed, m.help1, m.help2, l2);
+	}
+
+	void openMode(uint8_t arg)
+	{
+		modeChoice = arg;
+		const ModeInfo& m = OTHER_MODES[arg];
+		const Settings& s = settings::get();
+		newEditor(m.name, modeEdited, "SET next   BACK cancel");
+		if (m.powerSign)
+		{
+			addField(m.powerLabel, FieldKind::watts, s.maxWatts, settings::MIN_WATTS, s.maxWatts);
+		}
+		addDuration("Time", 60);
+		openEditor();
+	}
+
+	void stopConfirmed()
+	{
+		showBusy("Stop", "Sending to inverter");
+		const dispatch::Result r = dispatch::stop();
+		popTo(Kind::menu);
+		if (r.ok) showResult("Stop", "Normal mode", "restored");
+		else showResult("Stop", "Failed:", r.reason);
+		discardKeys();
+	}
+
+	void openStop(uint8_t)
+	{
+		askConfirm("Stop", stopConfirmed, "End any dispatch and", "return the inverter", "to normal mode?");
+	}
+
+	// Active dispatch page: what the inverter is doing on someone's instructions.
+	uint16_t dispatchRegs[alpha::DISPATCH_BLOCK_COUNT] = {};
+	bool dispatchRead = false;
+	uint32_t pageReadAt = 0;
+
+	void drawActiveDispatch()
+	{
+		if (millis() - pageReadAt > 3000 || pageReadAt == 0)
+		{
+			pageReadAt = millis() | 1;
+			dispatchRead = inverter::online() && bus::read(alpha::DISPATCH_START, alpha::DISPATCH_BLOCK_COUNT, dispatchRegs, false) == ModbusResult::ok;
+		}
+		if (!dispatchRead)
+		{
+			drawRow(0, "Can't read inverter");
+			return;
+		}
+		if (dispatchRegs[0] != 1)
+		{
+			drawRow(0, "No dispatch active:");
+			drawRow(1, "normal operation");
+			return;
+		}
+		char line[COLS + 1], value[12];
+		drawRow(0, alphatext::dispatchModeName(dispatchRegs[5]));
+		const int32_t power = static_cast<int32_t>((static_cast<uint32_t>(dispatchRegs[1]) << 16) | dispatchRegs[2]) - alpha::DISPATCH_POWER_OFFSET;
+		formatWatts(value, sizeof(value), abs(power));
+		drawRow(1, power < 0 ? "Charge" : power > 0 ? "Discharge" : "Power", value);
+		if (dispatchRegs[5] == alpha::DISPATCH_MODE_SOC_CONTROL)
+		{
+			snprintf(value, sizeof(value), "%.0f%%", dispatchRegs[6] * alpha::DISPATCH_SOC_PER_BIT);
+			drawRow(2, "Target SOC", value);
+		}
+		const uint32_t seconds = (static_cast<uint32_t>(dispatchRegs[7]) << 16) | dispatchRegs[8];
+		formatDuration(line, sizeof(line), seconds / 60);
+		drawRow(3, "Set for (hh:mm)", line);
+		drawFooter("SET stop   BACK");
+	}
+
+	// ==========================================================================================
+	// Time of use: 0x084F-0x0861 read into a working copy, edited, written back as one block.
+	// ==========================================================================================
+	constexpr uint16_t TOU_START = 0x084F;
+	constexpr uint16_t TOU_COUNT = 19;
+	enum TouIndex : uint8_t
+	{
+		TOU_FLAG = 0, TOU_RESERVE = 1, TOU_DIS1_START_H = 2, TOU_DIS1_STOP_H = 3, TOU_DIS2_START_H = 4, TOU_DIS2_STOP_H = 5,
+		TOU_CHARGE_CUT = 6, TOU_CHG1_START_H = 7, TOU_CHG1_STOP_H = 8, TOU_CHG2_START_H = 9, TOU_CHG2_STOP_H = 10,
+		TOU_DIS1_START_M = 11, TOU_DIS1_STOP_M = 12, TOU_DIS2_START_M = 13, TOU_DIS2_STOP_M = 14,
+		TOU_CHG1_START_M = 15, TOU_CHG1_STOP_M = 16, TOU_CHG2_START_M = 17, TOU_CHG2_STOP_M = 18
+	};
+	uint16_t tou[TOU_COUNT] = {};
+	bool touLoaded = false;
+	bool touChanged = false;
+
+	void touLoad()
+	{
+		showBusy("Time of use", "Reading inverter");
+		touLoaded = inverter::online() && bus::read(TOU_START, TOU_COUNT, tou, false) == ModbusResult::ok;
+		touChanged = false;
+		discardKeys();
+	}
+
+	// Period n: 0 = charge 1, 1 = charge 2, 2 = discharge 1, 3 = discharge 2 -> register indexes
+	struct PeriodRegs { uint8_t startH, startM, stopH, stopM; const char* name; };
+	const PeriodRegs PERIODS[4] = {
+		{ TOU_CHG1_START_H, TOU_CHG1_START_M, TOU_CHG1_STOP_H, TOU_CHG1_STOP_M, "Charge 1" },
+		{ TOU_CHG2_START_H, TOU_CHG2_START_M, TOU_CHG2_STOP_H, TOU_CHG2_STOP_M, "Charge 2" },
+		{ TOU_DIS1_START_H, TOU_DIS1_START_M, TOU_DIS1_STOP_H, TOU_DIS1_STOP_M, "Discharge 1" },
+		{ TOU_DIS2_START_H, TOU_DIS2_START_M, TOU_DIS2_STOP_H, TOU_DIS2_STOP_M, "Discharge 2" },
+	};
+
+	void touPeriodValue(uint8_t arg, char* out, size_t size)
+	{
+		if (!touLoaded) { snprintf(out, size, "-"); return; }
+		const PeriodRegs& p = PERIODS[arg];
+		snprintf(out, size, "%02u:%02u-%02u:%02u", tou[p.startH], tou[p.startM], tou[p.stopH], tou[p.stopM]);
+	}
+
+	uint8_t touPeriodChoice = 0;
+	void touPeriodEdited()
+	{
+		const PeriodRegs& p = PERIODS[touPeriodChoice];
+		tou[p.startH] = editor.fields[0].value;
+		tou[p.startM] = editor.fields[1].value;
+		tou[p.stopH] = editor.fields[2].value;
+		tou[p.stopM] = editor.fields[3].value;
+		touChanged = true;
+		pop();
+	}
+
+	void openTouPeriod(uint8_t arg)
+	{
+		if (!touLoaded) return;
+		touPeriodChoice = arg;
+		const PeriodRegs& p = PERIODS[arg];
+		newEditor(p.name, touPeriodEdited, "SET keep   BACK cancel");
+		addPeriod("From-to", tou[p.startH], tou[p.startM], tou[p.stopH], tou[p.stopM]);
+		openEditor();
+	}
+
+	const char* const ON_OFF[] = { "Off", "On" };
+
+	void touFlagValue(uint8_t bit, char* out, size_t size)
+	{
+		if (!touLoaded) { snprintf(out, size, "-"); return; }
+		snprintf(out, size, "%s", (tou[TOU_FLAG] >> bit) & 1 ? "On" : "Off");
+	}
+
+	uint8_t touFlagBit = 0;
+	void touFlagEdited()
+	{
+		const uint16_t mask = 1u << touFlagBit;
+		tou[TOU_FLAG] = editor.fields[0].value ? (tou[TOU_FLAG] | mask) : (tou[TOU_FLAG] & ~mask);
+		touChanged = true;
+		pop();
+	}
+
+	void openTouFlag(uint8_t bit)
+	{
+		if (!touLoaded) return;
+		touFlagBit = bit;
+		newEditor(bit == 0 ? "Charge periods" : "Discharge periods", touFlagEdited, "SET keep   BACK cancel");
+		addField("Use periods", FieldKind::choice, (tou[TOU_FLAG] >> bit) & 1, 0, 1, 1, true, ':', ON_OFF);
+		openEditor();
+	}
+
+	// Percent settings on a B3 are whole percent (the V1.23 list says 0.1%/bit - not on a B3).
+	void touPercentValue(uint8_t index, char* out, size_t size)
+	{
+		if (!touLoaded) { snprintf(out, size, "-"); return; }
+		snprintf(out, size, "%u%%", tou[index]);
+	}
+
+	uint8_t touPercentIndex = 0;
+	void touPercentEdited()
+	{
+		tou[touPercentIndex] = editor.fields[0].value;
+		touChanged = true;
+		pop();
+	}
+
+	void openTouPercent(uint8_t index)
+	{
+		if (!touLoaded) return;
+		touPercentIndex = index;
+		newEditor(index == TOU_CHARGE_CUT ? "Charge stop SOC" : "Backup reserve", touPercentEdited, "SET keep   BACK cancel");
+		addField(index == TOU_CHARGE_CUT ? "Stop at" : "Keep", FieldKind::percent, tou[index], index == TOU_CHARGE_CUT ? 10 : 0, 100);
+		openEditor();
+	}
+
+	void touSaveConfirmed()
+	{
+		showBusy("Time of use", "Writing to inverter");
+		const bool wrote = bus::writeMultiple(TOU_START, tou, TOU_COUNT) == ModbusResult::ok;
+		uint16_t back[TOU_COUNT] = {};
+		const bool readBack = wrote && bus::read(TOU_START, TOU_COUNT, back, false) == ModbusResult::ok;
+		const bool same = readBack && memcmp(back, tou, sizeof(tou)) == 0;
+		popTo(Kind::menu);
+		if (same)
+		{
+			touChanged = false;
+			LOGF("Time of use written and read back");
+			showResult("Time of use", "Saved to inverter", "and read back OK");
+		}
+		else
+		{
+			LOGF("Time of use write %s, read-back %s", wrote ? "ok" : "failed", readBack ? "differs" : "failed");
+			showResult("Time of use", wrote ? "Written, but read-" : "Write failed", wrote ? "back differs" : "", "Check RS485");
+			if (readBack)
+			{
+				memcpy(tou, back, sizeof(tou));		// Show what the inverter really has
+			}
+		}
+		discardKeys();
+	}
+
+	void openTouSave(uint8_t)
+	{
+		if (!touLoaded)
+		{
+			touLoad();
+			return;
+		}
+		if (!touChanged)
+		{
+			showResult("Time of use", "Nothing changed");
+			return;
+		}
+		askConfirm("Time of use", touSaveConfirmed, "Write these time-of-", "use settings to the", "inverter?");
+	}
+
+	void touSaveValue(uint8_t, char* out, size_t size)
+	{
+		snprintf(out, size, "%s", !touLoaded ? "retry" : touChanged ? "changed" : "");
+	}
+
+	void touDiscard()
+	{
+		touChanged = false;
+		popTo(Kind::menu);	// Back to the time-of-use menu
+		pop();				// ...and out of it
+	}
+
+	bool touLeave()
+	{
+		if (!touChanged)
+		{
+			return true;
+		}
+		askConfirm("Time of use", touDiscard, "Leave without saving", "your changes?", "", "SET discard BACK stay");
+		return false;
+	}
+
+	// ==========================================================================================
+	// Faults and status page (scrolls)
+	// ==========================================================================================
+	constexpr uint8_t FAULT_LINES = 40;
+	char faultText[FAULT_LINES][COLS + 1];
+	uint8_t faultCount = 0;
+	bool faultsLoaded = false;
+
+	void addFaultLine(const char* fmt, ...)
+	{
+		if (faultCount >= FAULT_LINES) return;
+		va_list args;
+		va_start(args, fmt);
+		vsnprintf(faultText[faultCount++], COLS + 1, fmt, args);
+		va_end(args);
+	}
+
+	uint32_t u32(const uint16_t* r) { return (static_cast<uint32_t>(r[0]) << 16) | r[1]; }
+
+	void addBits(const char* prefix, const char* const* texts, size_t n, uint32_t unknownA, uint32_t unknownB = 0)
+	{
+		for (size_t i = 0; i < n; i++) addFaultLine("%s%s", prefix, texts[i]);
+		if (unknownA) addFaultLine("%sunknown %08lX", prefix, static_cast<unsigned long>(unknownA));
+		if (unknownB) addFaultLine("%sunknown %08lX", prefix, static_cast<unsigned long>(unknownB));
+	}
+
+	void faultsLoad()
+	{
+		showBusy("Faults", "Reading inverter");
+		faultCount = 0;
+		faultsLoaded = false;
+		uint16_t sys[2], inv[8], batWF[4], bat[2], work[1], cells[12];
+		if (!inverter::online() || bus::read(0x08D4, 2, sys, false) != ModbusResult::ok || bus::read(0x0436, 8, inv, false) != ModbusResult::ok ||
+			bus::read(0x011C, 4, batWF, false) != ModbusResult::ok || bus::read(0x0103, 2, bat, false) != ModbusResult::ok ||
+			bus::read(0x0440, 1, work, false) != ModbusResult::ok || bus::read(0x0105, 12, cells, false) != ModbusResult::ok)
+		{
+			addFaultLine("Can't read inverter");
+			discardKeys();
+			return;
+		}
+		faultsLoaded = true;
+		const char* texts[16];
+		uint32_t unknownA = 0, unknownB = 0;
+		size_t n;
+		const uint8_t before = faultCount;
+		addFaultLine("");		// Summary line, filled in below
+
+		n = alphatext::systemFaults(u32(&sys[0]), texts, 16, &unknownA);
+		addBits("Sys: ", texts, n, unknownA);
+		n = alphatext::inverterFaults(u32(&inv[4]), u32(&inv[6]), texts, 16, &unknownA, &unknownB);
+		addBits("Inv: ", texts, n, unknownA, unknownB);
+		n = alphatext::batteryFaults(u32(&batWF[2]), texts, 16, &unknownA);
+		addBits("Bat: ", texts, n, unknownA);
+		const uint8_t faults = faultCount - before - 1;
+		n = alphatext::inverterWarnings(u32(&inv[0]), u32(&inv[2]), texts, 16, &unknownA, &unknownB);
+		addBits("Inv warn: ", texts, n, unknownA, unknownB);
+		n = alphatext::batteryWarnings(u32(&batWF[0]), texts, 16, &unknownA);
+		addBits("Bat warn: ", texts, n, unknownA);
+		const uint8_t warnings = faultCount - before - 1 - faults;
+		if (faults == 0 && warnings == 0) snprintf(faultText[before], COLS + 1, "No faults or warnings");
+		else
+		{
+			char summary[48];
+			snprintf(summary, sizeof(summary), "%u fault%s, %u warning%s", faults, faults == 1 ? "" : "s", warnings, warnings == 1 ? "" : "s");
+			strlcpy(faultText[before], summary, COLS + 1);
+		}
+
+		addFaultLine("-- Status --");
+		addFaultLine("Mode: %s", alphatext::inverterWorkMode(work[0]));
+		addFaultLine("Battery: %s", alphatext::batteryStatus(bat[0]));
+		addFaultLine("Relay: %s", alphatext::batteryRelayStatus(bat[1]));
+		// 0x0105.. : min-cell pack, cell, volts; max-cell pack, cell, volts; then temperatures
+		addFaultLine("Cell min %.2fV p%u c%u", cells[2] / 100.0, cells[0], cells[1]);
+		addFaultLine("Cell max %.2fV p%u c%u", cells[5] / 100.0, cells[3], cells[4]);
+		addFaultLine("Temp min %.1fC p%u c%u", static_cast<int16_t>(cells[8]) / 10.0, cells[6], cells[7]);
+		addFaultLine("Temp max %.1fC p%u c%u", static_cast<int16_t>(cells[11]) / 10.0, cells[9], cells[10]);
+		addFaultLine("-- Raw (hex) --");
+		addFaultLine("Sys %08lX", static_cast<unsigned long>(u32(&sys[0])));
+		addFaultLine("InvF %08lX %08lX", static_cast<unsigned long>(u32(&inv[4])), static_cast<unsigned long>(u32(&inv[6])));
+		addFaultLine("InvW %08lX %08lX", static_cast<unsigned long>(u32(&inv[0])), static_cast<unsigned long>(u32(&inv[2])));
+		addFaultLine("BatF %08lX W %08lX", static_cast<unsigned long>(u32(&batWF[2])), static_cast<unsigned long>(u32(&batWF[0])));
+		addFaultLine("Status %04X/%04X/%04X", bat[0], bat[1], work[0]);
+		discardKeys();
+	}
+
+	// Long text pages scroll; shared by faults and help.
+	const char* const* textPage = nullptr;		// Help: static lines
+	uint8_t textPageCount = 0;
+
+	const char* const POWER_CYCLE_HELP[] = {
+		"Restart the SMILE-B3",
+		"by hand (manual 3.x):",
+		"-- Switch off --",
+		"1 Backup AC breaker",
+		"2 80A battery switch",
+		"  on the inverter",
+		"3 Each battery: hold",
+		"  button till LED off",
+		"4 Grid AC breaker",
+		"-- Switch on --",
+		"1 Grid AC breaker",
+		"2 PV inverter isolator",
+		"3 Each battery: hold",
+		"  button till LED on",
+		"4 80A battery switch",
+		"5 Backup AC breaker",
+		"Emergency: wait 15min",
+		"before opening covers",
+		"AlphaRTU2TCP restarts",
+		"by itself (DB9 power)",
+	};
+
+	void drawScrolling(const char* const* lines, uint8_t count, uint8_t topRow)
+	{
+		for (uint8_t row = 0; row < ROWS && topRow + row < count; row++)
+		{
+			drawRow(row, lines[topRow + row]);
+		}
+		if (count > ROWS)		// Scroll position marker on the right edge
+		{
+			const int16_t h = 50 * ROWS / count;
+			const int16_t y = 11 + (50 - h) * topRow / (count - ROWS);
+			g().fillRect(display::WIDTH - 2, y, 2, h, SH110X_WHITE);
+		}
+	}
+
+	// ==========================================================================================
+	// Clock page
+	// ==========================================================================================
+	clocksync::Reading clockReading;
+	uint32_t clockReadAt = 0;
+	char clockStatus[COLS + 1] = "";
+
+	void formatClock(char* out, size_t size, time_t t)
+	{
+		struct tm tm;
+		localtime_r(&t, &tm);
+		// % 100u: tells the compiler each part is at most two digits (they always are)
+		snprintf(out, size, "%02u/%02u %02u:%02u:%02u", static_cast<unsigned>(tm.tm_mday) % 100u, static_cast<unsigned>(tm.tm_mon + 1) % 100u,
+				 static_cast<unsigned>(tm.tm_hour) % 100u, static_cast<unsigned>(tm.tm_min) % 100u, static_cast<unsigned>(tm.tm_sec) % 100u);
+	}
+
+	void drawClock()
+	{
+		if (clockReadAt == 0 || millis() - clockReadAt >= 2000)
+		{
+			clockReading = clocksync::read();
+			clockReadAt = millis() | 1;
+		}
+		char value[COLS + 1];
+		// Between reads, count the seconds on from the last one so the display ticks smoothly.
+		const time_t since = static_cast<time_t>((millis() - clockReadAt) / 1000);
+		if (clockReading.inverterOk) formatClock(value, sizeof(value), clockReading.inverter + since);
+		else snprintf(value, sizeof(value), "can't read");
+		drawRow(0, "Inv", value);
+		if (clocksync::internetTimeKnown()) formatClock(value, sizeof(value), time(nullptr));
+		else snprintf(value, sizeof(value), "waiting for NTP");
+		drawRow(1, "Net", value);
+		if (clockReading.inverterOk && clockReading.internetOk)
+		{
+			snprintf(value, sizeof(value), "%+lds", static_cast<long>(clockReading.offsetSeconds));
+			drawRow(2, abs(clockReading.offsetSeconds) < 2 ? "In sync" : clockReading.offsetSeconds < 0 ? "Inverter slow" : "Inverter fast", value);
+		}
+		drawRow(3, clockStatus);
+		drawFooter("SET sync   BACK");
+	}
+
+	void clockSync()
+	{
+		showBusy("Clock", "Setting inverter");
+		clocksync::Reading after;
+		const clocksync::Reading before = clocksync::read();
+		const bool ok = clocksync::syncNow(after);
+		if (ok) snprintf(clockStatus, sizeof(clockStatus), "Synced (was %+lds)", static_cast<long>(before.offsetSeconds));
+		else snprintf(clockStatus, sizeof(clockStatus), clocksync::internetTimeKnown() ? "Sync failed" : "No internet time");
+		clockReading = after;
+		clockReadAt = millis() | 1;
+		discardKeys();
+	}
+
+	const char* const SYNC_CHOICES[] = { "Off", "1h", "6h", "12h", "24h" };
+	const uint8_t SYNC_HOURS[] = { 0, 1, 6, 12, 24 };
+
+	void clockAutoValue(uint8_t, char* out, size_t size)
+	{
+		const uint8_t h = settings::get().clockSyncHours;
+		if (h == 0) snprintf(out, size, "off");
+		else snprintf(out, size, "every %uh", h);
+	}
+
+	void clockAutoEdited()
+	{
+		settings::get().clockSyncHours = SYNC_HOURS[editor.fields[0].value];
+		settings::save();
+		pop();
+	}
+
+	void openClockAuto(uint8_t)
+	{
+		uint8_t index = 0;
+		for (uint8_t i = 0; i < sizeof(SYNC_HOURS); i++)
+		{
+			if (SYNC_HOURS[i] == settings::get().clockSyncHours) index = i;
+		}
+		newEditor("Auto clock sync", clockAutoEdited);
+		addField("Sync", FieldKind::choice, index, 0, 4, 1, true, ':', SYNC_CHOICES);
+		openEditor();
+	}
+
+	void openClockPage(uint8_t)
+	{
+		clockReadAt = 0;
+		clockStatus[0] = '\0';
+		openPage(PageId::clock);
+	}
+
+	// ==========================================================================================
+	// AlphaRTU2TCP's own settings
+	// ==========================================================================================
+	enum SettingIndex : uint8_t
+	{
+		SET_CHARGE_W, SET_CHARGE_TIME, SET_CHARGE_SOC, SET_DISCHARGE_W, SET_DISCHARGE_TIME, SET_DISCHARGE_SOC,
+		SET_MAX_W, SET_SCREEN_TIMEOUT
+	};
+	const char* const SETTING_TITLES[] = { "Charge power", "Charge time", "Charge to SOC", "Dischg power", "Dischg time",
+										   "Dischg to SOC", "Max power", "Screen off" };
+
+	void settingValue(uint8_t index, char* out, size_t size)
+	{
+		const Settings& s = settings::get();
+		switch (index)
+		{
+		case SET_CHARGE_W: formatWatts(out, size, s.chargeWatts); break;
+		case SET_CHARGE_TIME: formatDuration(out, size, s.chargeMinutes); break;
+		case SET_CHARGE_SOC: snprintf(out, size, "%u%%", s.chargeSoc); break;
+		case SET_DISCHARGE_W: formatWatts(out, size, s.dischargeWatts); break;
+		case SET_DISCHARGE_TIME: formatDuration(out, size, s.dischargeMinutes); break;
+		case SET_DISCHARGE_SOC: snprintf(out, size, "%u%%", s.dischargeSoc); break;
+		case SET_MAX_W: formatWatts(out, size, s.maxWatts); break;
+		case SET_SCREEN_TIMEOUT:
+			if (s.screenTimeoutSeconds == 0) snprintf(out, size, "never");
+			else snprintf(out, size, "%us", s.screenTimeoutSeconds);
+			break;
+		default: out[0] = '\0'; break;
+		}
+	}
+
+	uint8_t settingChoice = 0;
+	void settingEdited()
 	{
 		Settings& s = settings::get();
-		switch (editor.settingIndex)
+		switch (settingChoice)
 		{
 		case SET_CHARGE_W: s.chargeWatts = editor.fields[0].value; break;
-		case SET_CHARGE_TIME: s.chargeMinutes = durationMinutes(0); break;
+		case SET_CHARGE_TIME: s.chargeMinutes = editorDurationMinutes(0); break;
 		case SET_CHARGE_SOC: s.chargeSoc = editor.fields[0].value; break;
 		case SET_DISCHARGE_W: s.dischargeWatts = editor.fields[0].value; break;
-		case SET_DISCHARGE_TIME: s.dischargeMinutes = durationMinutes(0); break;
+		case SET_DISCHARGE_TIME: s.dischargeMinutes = editorDurationMinutes(0); break;
 		case SET_DISCHARGE_SOC: s.dischargeSoc = editor.fields[0].value; break;
 		case SET_MAX_W: s.maxWatts = editor.fields[0].value; break;
 		case SET_SCREEN_TIMEOUT: s.screenTimeoutSeconds = editor.fields[0].value; break;
 		default: break;
 		}
 		settings::save();	// Also re-clamps charge/discharge power under a lowered maximum
-		state = State::menu;
+		pop();
 	}
 
-	// ------------------------------------------------------------------------------------------
-	// Key handling
-	// ------------------------------------------------------------------------------------------
+	void openSetting(uint8_t index)
+	{
+		Settings& s = settings::get();
+		settingChoice = index;
+		newEditor(SETTING_TITLES[index], settingEdited);
+		switch (index)
+		{
+		case SET_CHARGE_W: addField("Power", FieldKind::watts, s.chargeWatts, settings::MIN_WATTS, s.maxWatts); break;
+		case SET_CHARGE_TIME: addDuration("Time", s.chargeMinutes); break;
+		case SET_CHARGE_SOC: addField("Until SOC", FieldKind::percent, s.chargeSoc, 0, 100); break;
+		case SET_DISCHARGE_W: addField("Power", FieldKind::watts, s.dischargeWatts, settings::MIN_WATTS, s.maxWatts); break;
+		case SET_DISCHARGE_TIME: addDuration("Time", s.dischargeMinutes); break;
+		case SET_DISCHARGE_SOC: addField("Down to SOC", FieldKind::percent, s.dischargeSoc, 0, 100); break;
+		case SET_MAX_W: addField("Max power", FieldKind::watts, s.maxWatts, 100, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 10); break;
+		case SET_SCREEN_TIMEOUT: addField("Off after", FieldKind::seconds, s.screenTimeoutSeconds, 0, 3600, 10); break;
+		default: return;
+		}
+		openEditor();
+	}
+
+	void restartConfirmed()
+	{
+		showBusy("Restart", "Restarting...");
+		delay(300);
+		ESP.restart();
+	}
+
+	void openRestart(uint8_t)
+	{
+		askConfirm("Restart", restartConfirmed, "Restart AlphaRTU2TCP?", "(not the inverter)", "Back in ~10 seconds");
+	}
+
+	void openHelp(uint8_t)
+	{
+		textPage = POWER_CYCLE_HELP;
+		textPageCount = sizeof(POWER_CYCLE_HELP) / sizeof(POWER_CYCLE_HELP[0]);
+		openPage(PageId::help);
+	}
+
+	void openFaults(uint8_t)
+	{
+		faultsLoad();
+		openPage(PageId::faults);
+	}
+
+	void openActiveDispatch(uint8_t)
+	{
+		pageReadAt = 0;
+		openPage(PageId::activeDispatch);
+	}
+
+	// ==========================================================================================
+	// Menu tables
+	// ==========================================================================================
+	extern const Menu DISPATCH_MENU, OTHER_MODES_MENU, TOU_MENU, CLOCK_MENU, DEVICE_MENU;
+
+	void openSub(uint8_t which);
+
+	const Item MAIN_ITEMS[] = {
+		{ "Dispatch", openSub, 0, nullptr },
+		{ "Time of use", openSub, 1, nullptr },
+		{ "Faults & status", openFaults, 0, nullptr },
+		{ "Clock", openSub, 2, nullptr },
+		{ "AlphaRTU2TCP", openSub, 3, nullptr },
+	};
+	const Menu MAIN_MENU = { "Menu", MAIN_ITEMS, sizeof(MAIN_ITEMS) / sizeof(MAIN_ITEMS[0]), nullptr, nullptr };
+
+	const Item DISPATCH_ITEMS[] = {
+		{ "Force charge", openForce, static_cast<uint8_t>(Force::charge), nullptr },
+		{ "Force discharge", openForce, static_cast<uint8_t>(Force::discharge), nullptr },
+		{ "Other modes", openSub, 4, nullptr },
+		{ "Active dispatch", openActiveDispatch, 0, nullptr },
+		{ "Stop: normal mode", openStop, 0, nullptr },
+	};
+	const Menu DISPATCH_MENU = { "Dispatch", DISPATCH_ITEMS, sizeof(DISPATCH_ITEMS) / sizeof(DISPATCH_ITEMS[0]), nullptr, nullptr };
+
+	Item otherModeItems[OTHER_MODE_COUNT];		// Filled from OTHER_MODES at start
+	const Menu OTHER_MODES_MENU = { "Other modes", otherModeItems, OTHER_MODE_COUNT, nullptr, nullptr };
+
+	const Item TOU_ITEMS[] = {
+		{ "Charge periods", openTouFlag, 0, touFlagValue },
+		{ "Chg1", openTouPeriod, 0, touPeriodValue },
+		{ "Chg2", openTouPeriod, 1, touPeriodValue },
+		{ "Charge stop", openTouPercent, TOU_CHARGE_CUT, touPercentValue },
+		{ "Discharge per.", openTouFlag, 1, touFlagValue },
+		{ "Dis1", openTouPeriod, 2, touPeriodValue },
+		{ "Dis2", openTouPeriod, 3, touPeriodValue },
+		{ "Backup reserve", openTouPercent, TOU_RESERVE, touPercentValue },
+		{ "Save to inverter", openTouSave, 0, touSaveValue },
+	};
+	const Menu TOU_MENU = { "Time of use", TOU_ITEMS, sizeof(TOU_ITEMS) / sizeof(TOU_ITEMS[0]), touLoad, touLeave };
+
+	const Item CLOCK_ITEMS[] = {
+		{ "Check & sync now", openClockPage, 0, nullptr },
+		{ "Auto sync", openClockAuto, 0, clockAutoValue },
+	};
+	const Menu CLOCK_MENU = { "Clock", CLOCK_ITEMS, sizeof(CLOCK_ITEMS) / sizeof(CLOCK_ITEMS[0]), nullptr, nullptr };
+
+	const Item DEVICE_ITEMS[] = {
+		{ "Charge power", openSetting, SET_CHARGE_W, settingValue },
+		{ "Charge time", openSetting, SET_CHARGE_TIME, settingValue },
+		{ "Charge to SOC", openSetting, SET_CHARGE_SOC, settingValue },
+		{ "Dischg power", openSetting, SET_DISCHARGE_W, settingValue },
+		{ "Dischg time", openSetting, SET_DISCHARGE_TIME, settingValue },
+		{ "Dischg to SOC", openSetting, SET_DISCHARGE_SOC, settingValue },
+		{ "Max power", openSetting, SET_MAX_W, settingValue },
+		{ "Screen off", openSetting, SET_SCREEN_TIMEOUT, settingValue },
+		{ "Power-cycle help", openHelp, 0, nullptr },
+		{ "Restart device", openRestart, 0, nullptr },
+	};
+	const Menu DEVICE_MENU = { "AlphaRTU2TCP", DEVICE_ITEMS, sizeof(DEVICE_ITEMS) / sizeof(DEVICE_ITEMS[0]), nullptr, nullptr };
+
+	void openSub(uint8_t which)
+	{
+		static const Menu* const SUBS[] = { &DISPATCH_MENU, &TOU_MENU, &CLOCK_MENU, &DEVICE_MENU, &OTHER_MODES_MENU };
+		openMenu(SUBS[which]);
+	}
+
+	void drawMenu(Frame& f)
+	{
+		const Menu& m = *f.menu;
+		if (f.index < f.top) f.top = f.index;
+		if (f.index >= f.top + ROWS) f.top = f.index - ROWS + 1;
+		for (uint8_t row = 0; row < ROWS && f.top + row < m.count; row++)
+		{
+			const uint8_t i = f.top + row;
+			char value[COLS + 1] = "";
+			if (m.items[i].value)
+			{
+				m.items[i].value(m.items[i].arg, value, sizeof(value));
+			}
+			drawRow(row, m.items[i].label, value, i == f.index);
+		}
+	}
+
+	// ==========================================================================================
+	// Keys
+	// ==========================================================================================
 	bool isSelect(Key k) { return k == Key::set || k == Key::mid; }
+	bool isBack(Key k) { return k == Key::back || k == Key::left; }
+
+	void leaveMenu()
+	{
+		const Menu* m = top().menu;
+		if (m && m->onLeave && !m->onLeave())
+		{
+			return;		// It asked a question first
+		}
+		pop();
+	}
 
 	void onKey(const KeyEvent& e)
 	{
@@ -552,84 +1286,75 @@ namespace
 		{
 			return;
 		}
-		switch (state)
+		Frame& f = top();
+		switch (f.kind)
 		{
-		case State::status:
+		case Kind::status:
 			if (e.repeat) break;
-			if (e.key == Key::left) page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
-			else if (e.key == Key::right) page = (page + 1) % PAGE_COUNT;
-			else if (isSelect(e.key)) { state = State::menu; menuId = MenuId::main; menuIndex = 0; menuTop = 0; }
+			if (e.key == Key::left) f.index = (f.index + PAGE_COUNT - 1) % PAGE_COUNT;
+			else if (e.key == Key::right) f.index = (f.index + 1) % PAGE_COUNT;
+			else if (isSelect(e.key)) openMenu(&MAIN_MENU);
 			else if (e.key == Key::back) display::setAwake(false);
 			break;
 
-		case State::menu:
+		case Kind::menu:
 		{
-			const uint8_t count = menuCount();
-			if (e.key == Key::up) menuIndex = (menuIndex + count - 1) % count;
-			else if (e.key == Key::down) menuIndex = (menuIndex + 1) % count;
+			const uint8_t count = f.menu->count;
+			if (e.key == Key::up) f.index = (f.index + count - 1) % count;
+			else if (e.key == Key::down) f.index = (f.index + 1) % count;
 			else if (e.repeat) break;
-			else if (e.key == Key::back || e.key == Key::left)
-			{
-				if (menuId == MenuId::settings) { menuId = MenuId::main; menuIndex = 3; menuTop = 0; }
-				else state = State::status;
-			}
+			else if (isBack(e.key)) leaveMenu();
 			else if (isSelect(e.key) || e.key == Key::right)
 			{
-				if (menuId == MenuId::main)
-				{
-					switch (menuIndex)
-					{
-					case 0: openActionEditor(Action::charge); break;
-					case 1: openActionEditor(Action::discharge); break;
-					case 2: editor = Editor(); editor.action = Action::stop; editor.title = "Stop"; state = State::confirm; break;
-					case 3: menuId = MenuId::settings; menuIndex = 0; menuTop = 0; break;
-					}
-				}
-				else if (menuIndex == SET_RESTART)
-				{
-					editor = Editor();
-					editor.action = Action::restart;
-					editor.title = "Restart";
-					state = State::confirm;
-				}
-				else
-				{
-					openSettingEditor(menuIndex);
-				}
+				const Item& item = f.menu->items[f.index];
+				item.open(item.arg);
 			}
 			break;
 		}
 
-		case State::edit:
+		case Kind::edit:
 			if (e.key == Key::up) adjustFocused(+1, e.heldMs);
 			else if (e.key == Key::down) adjustFocused(-1, e.heldMs);
 			else if (e.key == Key::left) editor.focus = (editor.focus + editor.count - 1) % editor.count;
 			else if (e.key == Key::right) editor.focus = (editor.focus + 1) % editor.count;
 			else if (e.repeat) break;
-			else if (e.key == Key::back) state = State::menu;
+			else if (e.key == Key::back) pop();
+			else if (isSelect(e.key) && editor.done) editor.done();
+			break;
+
+		case Kind::confirm:
+			if (e.repeat) break;
+			if (isSelect(e.key) && confirmYes) confirmYes();
+			else if (isBack(e.key)) pop();
+			break;
+
+		case Kind::result:
+			if (!e.repeat) pop();
+			break;
+
+		case Kind::page:
+			if (e.key == Key::up && f.top > 0) f.top--;
+			else if (e.key == Key::down)
+			{
+				const uint8_t count = f.page == PageId::faults ? faultCount : f.page == PageId::help ? textPageCount : 0;
+				if (count > ROWS && f.top < count - ROWS) f.top++;
+			}
+			else if (e.repeat) break;
+			else if (isBack(e.key)) pop();
 			else if (isSelect(e.key))
 			{
-				if (editor.action == Action::saveSetting) saveSetting();
-				else state = State::confirm;
+				if (f.page == PageId::clock) clockSync();
+				else if (f.page == PageId::faults) { faultsLoad(); f.top = 0; }
+				else if (f.page == PageId::activeDispatch && dispatchRegs[0] == 1) openStop(0);
 			}
-			break;
-
-		case State::confirm:
-			if (e.repeat) break;
-			if (isSelect(e.key)) runAction();
-			else if (e.key == Key::back || e.key == Key::left)
-			{
-				state = (editor.action == Action::charge || editor.action == Action::discharge) ? State::edit : State::menu;
-			}
-			break;
-
-		case State::result:
-			if (!e.repeat) state = resultReturnTo;
 			break;
 		}
 		dirty = true;
 	}
 
+	// ==========================================================================================
+	// Drawing
+	// ==========================================================================================
 	void draw()
 	{
 		g().clearDisplay();
@@ -641,40 +1366,55 @@ namespace
 			drawRow(1, "WiFi + OTA only.");
 			drawRow(2, "Upload a fixed build");
 			drawRow(4, net::wifiConnected() ? WiFi.localIP().toString().c_str() : "WiFi connecting");
+			display::show();
+			return;
 		}
-		else
+
+		Frame& f = top();
+		switch (f.kind)
 		{
-			switch (state)
+		case Kind::status:
+			drawHeader(PAGE_TITLES[f.index]);
+			if (f.index == 0) drawOverview();
+			else if (f.index == 1) drawNetwork();
+			else drawSystem();
+			break;
+		case Kind::menu:
+			drawHeader(f.menu->title);
+			drawMenu(f);
+			break;
+		case Kind::edit:
+			drawHeader(editor.title);
+			drawEditor();
+			break;
+		case Kind::confirm:
+			drawHeader(confirmTitle);
+			for (uint8_t i = 0; i < 4; i++) drawRow(i, confirmLines[i]);
+			drawFooter(confirmLines[3][0] ? "" : "SET yes    BACK no");
+			break;
+		case Kind::result:
+			drawHeader(resultTitle);
+			for (uint8_t i = 0; i < 3; i++) drawRow(i, resultLines[i]);
+			break;
+		case Kind::page:
+			switch (f.page)
 			{
-			case State::status:
-				drawHeader(PAGE_TITLES[page]);
-				if (page == 0) drawOverview();
-				else if (page == 1) drawNetwork();
-				else drawSystem();
-				break;
-			case State::menu:
-				drawHeader(menuId == MenuId::main ? "Menu" : "Settings");
-				drawMenu();
-				break;
-			case State::edit:
-				drawHeader(editor.title);
-				drawEditor();
-				break;
-			case State::confirm:
-				drawHeader(editor.title);
-				drawConfirm();
-				break;
-			case State::result:
-				drawHeader(editor.title);
-				drawRow(0, resultLines[0]);
-				drawRow(1, resultLines[1]);
-				drawRow(2, resultLines[2]);
+			case PageId::activeDispatch: drawHeader("Active dispatch"); drawActiveDispatch(); break;
+			case PageId::faults:
+			{
+				drawHeader("Faults & status");
+				const char* lines[FAULT_LINES];
+				for (uint8_t i = 0; i < faultCount; i++) lines[i] = faultText[i];
+				drawScrolling(lines, faultCount, f.top);
 				break;
 			}
+			case PageId::clock: drawHeader("Clock"); drawClock(); break;
+			case PageId::help: drawHeader("Power-cycle"); drawScrolling(textPage, textPageCount, f.top); break;
+			default: break;
+			}
+			break;
 		}
 		display::show();
-		lastDraw = millis();
-		dirty = false;
 	}
 }
 
@@ -683,6 +1423,10 @@ namespace ui
 	void begin(bool safeMode)
 	{
 		safe = safeMode;
+		for (uint8_t i = 0; i < OTHER_MODE_COUNT; i++)
+		{
+			otherModeItems[i] = { OTHER_MODES[i].name, openMode, i, nullptr };
+		}
 		lastActivity = millis();
 		dirty = true;
 	}
@@ -702,10 +1446,8 @@ namespace ui
 			{
 				// The press that wakes the screen does nothing else.
 				display::setAwake(true);
-				state = State::status;
-				page = 0;
-				dirty = true;
-				while (buttons::next(e)) {}
+				goHome();
+				discardKeys();
 				break;
 			}
 			onKey(e);
@@ -716,26 +1458,28 @@ namespace ui
 			return;
 		}
 
-		// Sleep after the timeout, returning to the overview so waking is predictable.
+		// Sleep after the timeout (saves the OLED), back to the overview so waking is predictable.
+		// Unsaved time-of-use edits are lost, as if BACK had been pressed.
 		const uint16_t timeout = settings::get().screenTimeoutSeconds;
 		if (timeout && now - lastActivity >= timeout * 1000UL)
 		{
-			state = State::status;
-			page = 0;
+			touChanged = false;
+			goHome();
 			display::setAwake(false);
 			return;
 		}
 
-		if (state == State::result && now - resultShownAt >= RESULT_SHOW_MS)
+		if (top().kind == Kind::result && now - resultShownAt >= RESULT_SHOW_MS)
 		{
-			state = resultReturnTo;
-			dirty = true;
+			pop();
 		}
 
-		if (dirty || now - lastDraw >= STATUS_REDRAW_MS / 2)
+		if (dirty || now - lastDraw >= REDRAW_MS)
 		{
-			blink = (now / STATUS_REDRAW_MS) % 2;
+			blink = (now / 1000) % 2;
 			draw();
+			lastDraw = now;
+			dirty = false;
 		}
 	}
 }

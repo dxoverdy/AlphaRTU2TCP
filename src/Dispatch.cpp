@@ -36,11 +36,21 @@ namespace dispatch
 {
 	Result start(Mode mode, uint32_t watts, uint8_t socPercent, uint32_t seconds)
 	{
-		const uint32_t power = mode == Mode::charge ? alpha::DISPATCH_POWER_OFFSET - watts : alpha::DISPATCH_POWER_OFFSET + watts;
-		uint32_t soc = static_cast<uint32_t>(socPercent / alpha::DISPATCH_SOC_PER_BIT + 0.5);
-		if (soc > 255) soc = 255;
 		LOGF("%s: %lu W until %u%% SOC for %lu s", mode == Mode::charge ? "Charge" : "Discharge",
 			 static_cast<unsigned long>(watts), socPercent, static_cast<unsigned long>(seconds));
+		const int32_t signedWatts = mode == Mode::charge ? -static_cast<int32_t>(watts) : static_cast<int32_t>(watts);
+		return startMode(alpha::DISPATCH_MODE_SOC_CONTROL, signedWatts, socPercent, seconds);
+	}
+
+	Result startMode(uint16_t mode, int32_t signedWatts, uint8_t socPercent, uint32_t seconds)
+	{
+		const uint32_t power = static_cast<uint32_t>(alpha::DISPATCH_POWER_OFFSET + signedWatts);
+		uint32_t soc = static_cast<uint32_t>(socPercent / alpha::DISPATCH_SOC_PER_BIT + 0.5);
+		if (soc > 255) soc = 255;
+		if (mode != alpha::DISPATCH_MODE_SOC_CONTROL)
+		{
+			LOGF("Dispatch mode %u: %+ld W for %lu s", mode, static_cast<long>(signedWatts), static_cast<unsigned long>(seconds));
+		}
 
 		const uint16_t block[alpha::DISPATCH_BLOCK_COUNT] = {
 			1,										// status: on
@@ -48,7 +58,7 @@ namespace dispatch
 			static_cast<uint16_t>(power & 0xFFFF),
 			static_cast<uint16_t>(alpha::DISPATCH_REACTIVE_NEUTRAL >> 16),	// reactive power: none
 			static_cast<uint16_t>(alpha::DISPATCH_REACTIVE_NEUTRAL & 0xFFFF),
-			alpha::DISPATCH_MODE_SOC_CONTROL,		// mode 2
+			mode,									// mode
 			static_cast<uint16_t>(soc),				// SOC to stop
 			static_cast<uint16_t>(seconds >> 16),	// time
 			static_cast<uint16_t>(seconds & 0xFFFF),

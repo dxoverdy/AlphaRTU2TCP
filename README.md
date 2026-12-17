@@ -61,6 +61,63 @@ Write all nine at once: a SMILE-B3 has been reported to ignore dispatch values w
 Tested on a SMILE-B3: 3000W charge for 120s - grid import rose by 3000W, about 2730W reached the battery, and the inverter stopped on time and took back control.
 
 # Front Panel
+The panel is for **managing** the inverter - the things a SMILE5's own display and buttons let you do - not just reading numbers.  The screen turns off after 2 minutes without a key press (configurable, to spare the OLED).  **Any key wakes it** - that first press does nothing else, so you can't trigger anything by accident.
+
+| Screen | Keys |
+|---|---|
+| Status pages | LEFT / RIGHT: Overview, Network, System.  SET or MID: menu.  RST: screen off |
+| Menus | UP / DOWN: move.  SET, MID or RIGHT: open.  RST or LEFT: back one level |
+| Editing | UP / DOWN: change (hold to speed up, then in jumps of 10 and 100).  LEFT / RIGHT: next field.  SET or MID: accept.  RST: cancel |
+| Confirm | SET or MID: go.  RST or LEFT: back |
+| Long pages | UP / DOWN: scroll.  SET: refresh or act (see the bottom line).  RST: back |
+
+**Header flags** (top right): a flashing `*` (running), `R` (inverter answering on RS485), `W` (WiFi), `E` (Ethernet link to the inverter), `G` (answering Modbus TCP itself) or `N` (forwarding to the inverter's own Modbus TCP), and the number of Modbus TCP clients connected.
+
+**Status pages**
+- **Overview:** mode, state of charge with a bar, battery, grid, solar and house load power.
+- **Network:** WiFi signal and address, Modbus TCP state and clients, the inverter's Ethernet address.
+- **System:** firmware, uptime, RS485 baud rate, inverter serial number, cache hit rate.
+
+**Menu**
+- **Dispatch**
+  - *Force charge* / *Force discharge*: power, time (hh:mm), target SOC - pre-filled from your defaults, confirmed before sending.  Ends by itself once the target is reached.
+  - *Other modes*, each on a timer: PV-only charging, Load following (with a discharge limit), Maximise output, Normal + limit, Optimise consumption, Charge from grid, No battery charge.
+  - *Active dispatch*: what the inverter has been told to do (by the panel, Home Assistant or anything else) - SET stops it.
+  - *Stop*: back to normal.
+- **Time of use**: read from the inverter when you open it - charge periods on/off, charge periods 1 and 2 (HH:MM-HH:MM), stop-charging SOC, discharge periods on/off, discharge periods 1 and 2, backup reserve.  Change what you like, then *Save to inverter*: one write, read back to confirm it stuck.  Leaving with unsaved changes asks first.
+- **Faults & status**: system, inverter and battery faults and warnings in words (raw values underneath), battery and relay status, working mode, lowest/highest cell voltage and temperature.  SET re-reads.
+- **Clock**: the inverter's clock beside internet time, live, and how far apart they are; SET sets the inverter's clock.  *Auto sync*: off, or every 1, 6, 12 or 24 hours.
+- **AlphaRTU2TCP**: default force charge/discharge values, max power, screen timeout, *Power-cycle help* (below), restart AlphaRTU2TCP.
+
+Not offered, on purpose: the Modbus address and baud rate (changing them cuts AlphaRTU2TCP off), the battery's main switch, factory reset and AlphaESS's factory/test registers, and restarting the inverter over Modbus (AlphaESS document a register for it, but the same register does a factory reset with a different value, and no B3 has been known to support it).
+
+**Restarting a SMILE-B3 by hand** (manual V08, section 3) - also on the panel under *Power-cycle help*:
+- **Off:** backup AC breaker off, then the inverter's 80A battery switch off, then hold each battery's button until its LED goes out, then the grid AC breaker off.
+- **On:** grid AC breaker on, PV inverter isolator on, hold each battery's button until its LED lights, 80A battery switch on, backup AC breaker on.
+- In an emergency, wait 15 minutes before opening any cover.  AlphaRTU2TCP restarts by itself when the DB9 power returns.
+
+# Inverter clock
+The inverter's clock drifts (a SMILE-B3 was 4 minutes slow after a few days), and its charge and discharge time periods run on it - so a slow clock can mean minutes of charging at the day rate.  AlphaRTU2TCP gets the time from internet time servers and sets the inverter's clock every 24 hours if it has drifted by 2 seconds or more (how often is a setting: off, 1, 6, 12 or 24 hours).  The clock is kept in UTC, which is what UK time-of-use tariffs use all year; change `CLOCK_TIMEZONE` in `include/config.h` for local time.
+
+# Force charge and discharge
+From the front panel (or by writing the registers yourself over Modbus TCP), AlphaRTU2TCP uses the inverter's **dispatch** function, as defined in AlphaESS's *Modbus/Server API Guide* (dispatch, V1.0 EN, 2022-11-11): nine registers written together in one request.
+
+| Register | Meaning | Value |
+|---|---|---|
+| 0x0880 | Status | 1 = dispatch on, 0 = off |
+| 0x0881-0x0882 | Active power (32 bit) | 32000 + watts to discharge, 32000 - watts to charge |
+| 0x0883-0x0884 | Reactive power (32 bit) | 32000 (= none; same offset as active power) |
+| 0x0885 | Mode | 2 = state of charge control |
+| 0x0886 | SOC to stop | SOC / 0.4, so 250 = 100% (measured nearer 0.392%/bit on a SMILE-B3) |
+| 0x0887-0x0888 | Time (32 bit) | seconds, after which the inverter takes back control |
+
+Write all nine at once: a SMILE-B3 has been reported to ignore dispatch values written while dispatch is off.  Writing 0 to 0x0880 stops dispatch; when the time runs out the inverter stops by itself and resets the block to `0, 0, 32000, 0, 32000, 0, 0, 0, 0`.
+
+**Reactive power: 32000, not 0.**  The dispatch guide's text and example write 0, but its own register table - and the V1.23 register list - give reactive power the same 32000 offset as active power, and the inverter parks it at 32000 when idle.  So 32000 means "none".  A SMILE-B3 ignores the value (tested: no difference between 0 and 32000, and its meter reports no reactive power), but a model that acts on it would read 0 as a large reactive power request.  If you write dispatch from your own Modbus TCP integration, use 32000.
+
+Tested on a SMILE-B3: 3000W charge for 120s - grid import rose by 3000W, about 2730W reached the battery, and the inverter stopped on time and took back control.
+
+# Front Panel
 The screen turns off after 2 minutes without a key press (configurable).  **Any key wakes it** - that first press does nothing else, so you can't trigger anything by accident.
 
 | Screen | Keys |
