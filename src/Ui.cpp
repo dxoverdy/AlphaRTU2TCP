@@ -567,8 +567,10 @@ namespace
 	// The other dispatch modes.  AlphaESS don't say which way the power value counts for these.
 	// Tested on a SMILE-B3 (2026-12-17, at night): mode 3 with +1000W held discharge at 957W and
 	// mode 5 with +500W at 460W - so + is a discharge limit.  Mode 7 and (at night) 6 charged from
-	// the grid at full rate, 1 kept the battery idle, 19 ran self-consumption.  Not yet tested:
-	// mode 4, and 19's charge cap (needs daytime solar).
+	// the grid at full rate, 1 kept the battery idle, 19 ran self-consumption, 4 discharged at the
+	// full ~3kW and exported the surplus.  3 follows the house load up to its limit; 5 holds the
+	// limit even when the house needs more.  No mode discharges below the backup reserve.  Not
+	// yet tested: 19's charge cap (needs daytime solar).
 	struct ModeInfo
 	{
 		uint8_t mode;

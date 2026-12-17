@@ -96,6 +96,19 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   0x10").  AlphaRTU2TCP turns 06 into a one-register 16.  With that, G99 -> G98 -> G99 worked: the
   grid code changed to 20 and back, and none of the other 27 safety registers changed (G98 and
   G99 Type A share protection settings).
+- **Every dispatch mode, tested at night** (60s each, power as written to 0x0881-2):
+
+  | Mode | Power | Result |
+  |---|---|---|
+  | 1 PV-only charging | 0 | battery idle (no discharge, no solar to charge from) |
+  | 3 Load following | +1000 | discharged up to 1000W, following the house load below that |
+  | 4 Maximise output | 0 | discharged at full rate (~2,985W), exporting what the house didn't use |
+  | 5 Normal + limit | +500 | held at ~460W even with the house drawing 750W |
+  | 6 Optimise consumption | 0 | no solar at night, so charged from the grid at full rate |
+  | 7 Charge from grid | 0 | charged from the grid at full rate (~2,730W) |
+  | 19 No battery charge | -1000 | covered the house, never charged (the cap needs solar to show) |
+
+  So for modes 3 and 5 the power is a discharge limit, written above 32000.
 - **The battery won't discharge below the backup reserve** (0x0850, 11% here) in any dispatch
   mode: modes 3, 4 and 5 left it idle at 10.4%.
 - **Registers outside the list answer too** (0x0200 returned a value) rather than with an exception.
