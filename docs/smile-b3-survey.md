@@ -73,6 +73,33 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   ignores it (no difference between 0 and 32000; its meter reports no reactive power), so 32000 is
   the safe "none" for any model that acts on it.
 
+## More findings (2026-12-17)
+
+- **No native Modbus TCP.**  With the inverter on the LAN (192.168.50.2), a real register read on
+  its port 502 got no answer, three times.  A SMILE-B3 needs a gateway.
+- **Reads of up to 125 registers work** (the Modbus maximum): 125 registers in ~306ms, so about
+  2.4ms per register plus ~10ms per request.  Read in large blocks.
+- **The system clock** (0x0740-0x0742) reads 0 one register at a time; read all three together:
+  `1A0C 1112 0521` = 26-12-17 18:05:33 (one byte each: YY MM, DD HH, mm ss).  It was 4m08s slow.
+- **Time-period minutes exist** after the V1.23 list ends, and match AlphaCloud exactly:
+
+  | Register | Meaning | Read |
+  |---|---|---|
+  | 0x085A / 0x085B | discharge period 1, start / stop minute | 15 / 0 (06:15-12:00) |
+  | 0x085C / 0x085D | discharge period 2, start / stop minute | 0 / 0 |
+  | 0x085E / 0x085F | charge period 1, start / stop minute | 30 / 30 (00:30-07:30) |
+  | 0x0860 / 0x0861 | charge period 2, start / stop minute | 0 / 0 |
+
+  The hours are in 0x0851-0x0854 (discharge) and 0x0856-0x0859 (charge).
+- **Registers outside the list answer too** (0x0200 returned a value) rather than with an exception.
+- **A dispatch survives a gateway restart**: a 240s, 3000W charge kept charging while
+  AlphaRTU2TCP restarted 60s in, and ended on the inverter's own timer at 241s.
+- **The DB9 dongle port is power-cycled by the EMS** (~75s on, 5-8s off) while the inverter has no
+  network.  Once its LAN port had internet (through AlphaRTU2TCP's bridge) the cycling stopped
+  and the cloud came back by itself.  The EMS polls the dongle over RS-232 on the same DB9
+  (`AT+WIFI_STATE?` etc., 115200 baud); a box powered from the DB9 that doesn't answer is
+  treated as a hung dongle whenever the inverter is offline.
+
 ## Matches with AlphaCloud
 
 | AlphaCloud | Register | Read | |

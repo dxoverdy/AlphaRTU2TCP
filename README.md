@@ -101,6 +101,7 @@ The inverter's female DB9 (where the AlphaESS WiFi dongle plugs in), looking str
 - **Set the buck to 3.3V** (on USB or a bench supply) before connecting anything to it.
 - **Wire the ESP32's power directly.**  Run the buck's 3.3V and GND straight to the ESP32's own 3V3 and GND pins with short, thick wires (soldered in the finished box), and feed the other modules from there.  Through breadboard rails and jumpers the ESP32 lost 0.5V and kept resetting as WiFi started.
 - **Fit the fuse for the finished box.**  It protects the inverter's supply and the 5.9V wiring if something before the buck shorts (the buck protects everything after it).  A 1A slow-blow rides out the switch-on surge and WiFi's current bursts, which could blow a 500mA fast fuse.  For bench testing without one, measure DB9 pins 9 to 5 with a meter first: it should not read near 0Ω.
+- **Connect the inverter's LAN (through the W5500 and a crossover) before relying on DB9 power.**  While the inverter has no network at all, its EMS treats whatever is on the DB9 as a hung Wi-Fi dongle and switches the port off for 5-8 seconds about every 75 seconds - AlphaRTU2TCP restarts each time (logged as `reset reason: power on`).  With the LAN connected and the cloud reachable it stops.
 - **Don't connect USB while powered from the inverter.**  After the first flash, updates are over WiFi.
 
 ## Wiring
