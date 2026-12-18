@@ -13,7 +13,8 @@ struct Settings
 	uint16_t dischargeWatts = 3000;
 	uint16_t dischargeMinutes = 120;
 	uint8_t dischargeSoc = 10;			// Discharge until this SOC
-	uint16_t maxWatts = 3000;			// Ceiling for charge/discharge power in the menu
+	uint16_t modeWatts = 3000;			// Power last used for the other dispatch modes
+	uint16_t modeMinutes = 60;			// Time last used for the other dispatch modes
 	uint16_t screenTimeoutSeconds = 120;	// 0 = never sleep
 	uint8_t clockSyncHours = 24;		// Set the inverter's clock from internet time every N hours; 0 = off
 };

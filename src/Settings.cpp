@@ -19,9 +19,10 @@ namespace
 
 	void validate(Settings& s)
 	{
-		s.maxWatts = clampValue<uint16_t>(s.maxWatts, 100, static_cast<uint16_t>(ABSOLUTE_MAX_WATTS));
-		s.chargeWatts = clampValue<uint16_t>(s.chargeWatts, settings::MIN_WATTS, s.maxWatts);
-		s.dischargeWatts = clampValue<uint16_t>(s.dischargeWatts, settings::MIN_WATTS, s.maxWatts);
+		s.chargeWatts = clampValue<uint16_t>(s.chargeWatts, settings::MIN_WATTS, static_cast<uint16_t>(ABSOLUTE_MAX_WATTS));
+		s.dischargeWatts = clampValue<uint16_t>(s.dischargeWatts, settings::MIN_WATTS, static_cast<uint16_t>(ABSOLUTE_MAX_WATTS));
+		s.modeWatts = clampValue<uint16_t>(s.modeWatts, settings::MIN_WATTS, static_cast<uint16_t>(ABSOLUTE_MAX_WATTS));
+		s.modeMinutes = clampValue<uint16_t>(s.modeMinutes, 1, settings::MAX_DURATION_MINUTES);
 		s.chargeMinutes = clampValue<uint16_t>(s.chargeMinutes, 1, settings::MAX_DURATION_MINUTES);
 		s.dischargeMinutes = clampValue<uint16_t>(s.dischargeMinutes, 1, settings::MAX_DURATION_MINUTES);
 		s.chargeSoc = clampValue<uint8_t>(s.chargeSoc, 0, 100);
@@ -49,13 +50,14 @@ namespace settings
 		current.dischargeWatts = prefs.getUShort("disW", defaults.dischargeWatts);
 		current.dischargeMinutes = prefs.getUShort("disMin", defaults.dischargeMinutes);
 		current.dischargeSoc = prefs.getUChar("disSoc", defaults.dischargeSoc);
-		current.maxWatts = prefs.getUShort("maxW", defaults.maxWatts);
+		current.modeWatts = prefs.getUShort("modeW", defaults.modeWatts);
+		current.modeMinutes = prefs.getUShort("modeMin", defaults.modeMinutes);
 		current.screenTimeoutSeconds = prefs.getUShort("scrTo", defaults.screenTimeoutSeconds);
 		current.clockSyncHours = prefs.getUChar("clkH", defaults.clockSyncHours);
 		validate(current);
-		LOGF("Settings: charge %uW %umin %u%%, discharge %uW %umin %u%%, max %uW, screen %us, clock sync %uh",
+		LOGF("Settings: charge %uW %umin %u%%, discharge %uW %umin %u%%, other modes %uW %umin, screen %us, clock sync %uh",
 			 current.chargeWatts, current.chargeMinutes, current.chargeSoc, current.dischargeWatts,
-			 current.dischargeMinutes, current.dischargeSoc, current.maxWatts, current.screenTimeoutSeconds,
+			 current.dischargeMinutes, current.dischargeSoc, current.modeWatts, current.modeMinutes, current.screenTimeoutSeconds,
 			 current.clockSyncHours);
 	}
 
@@ -74,7 +76,8 @@ namespace settings
 		prefs.putUShort("disW", current.dischargeWatts);
 		prefs.putUShort("disMin", current.dischargeMinutes);
 		prefs.putUChar("disSoc", current.dischargeSoc);
-		prefs.putUShort("maxW", current.maxWatts);
+		prefs.putUShort("modeW", current.modeWatts);
+		prefs.putUShort("modeMin", current.modeMinutes);
 		prefs.putUShort("scrTo", current.screenTimeoutSeconds);
 		prefs.putUChar("clkH", current.clockSyncHours);
 		LOGF("Settings saved");

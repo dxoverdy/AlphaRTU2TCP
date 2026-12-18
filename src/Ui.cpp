@@ -87,8 +87,13 @@ namespace
 		{
 			g().setTextColor(SH110X_WHITE);
 		}
+		// Shorten the left text if it would run into the right-hand value.
+		const size_t rightLen = right ? strlen(right) : 0;
+		const size_t room = rightLen ? (COLS > rightLen + 1 ? COLS - rightLen - 1 : 0) : COLS;
+		char leftFit[COLS + 1];
+		strlcpy(leftFit, left, room + 1 < sizeof(leftFit) ? room + 1 : sizeof(leftFit));
 		g().setCursor(highlight ? 2 : 0, y);
-		g().print(left);
+		g().print(leftFit);
 		if (right && *right)
 		{
 			g().setCursor(display::WIDTH - static_cast<int16_t>(strlen(right)) * 6 - (highlight ? 2 : 0), y);
@@ -536,6 +541,15 @@ namespace
 												   static_cast<uint32_t>(editor.fields[0].value), static_cast<uint8_t>(editor.fields[3].value),
 												   editorDurationMinutes(1) * 60UL);
 		popTo(Kind::menu);
+		if (r.ok)
+		{
+			// What was sent becomes the default next time.
+			Settings& s = settings::get();
+			(forceKind == Force::charge ? s.chargeWatts : s.dischargeWatts) = editor.fields[0].value;
+			(forceKind == Force::charge ? s.chargeMinutes : s.dischargeMinutes) = editorDurationMinutes(1);
+			(forceKind == Force::charge ? s.chargeSoc : s.dischargeSoc) = editor.fields[3].value;
+			settings::save();
+		}
 		if (r.ok) showResult(editor.title, forceKind == Force::charge ? "Charging" : "Discharging", "started");
 		else showResult(editor.title, "Failed:", r.reason, "Check RS485 cable");
 		discardKeys();
@@ -558,7 +572,7 @@ namespace
 		forceKind = static_cast<Force>(arg);
 		const bool charge = forceKind == Force::charge;
 		newEditor(charge ? "Force charge" : "Force discharge", forceEdited, "SET next   BACK cancel");
-		addField("Power", FieldKind::watts, charge ? s.chargeWatts : s.dischargeWatts, settings::MIN_WATTS, s.maxWatts);
+		addField("Power", FieldKind::watts, charge ? s.chargeWatts : s.dischargeWatts, settings::MIN_WATTS, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 100);
 		addDuration("Time", charge ? s.chargeMinutes : s.dischargeMinutes);
 		addField(charge ? "Until SOC" : "Down to SOC", FieldKind::percent, charge ? s.chargeSoc : s.dischargeSoc, 0, 100);
 		openEditor();
@@ -600,6 +614,13 @@ namespace
 		const int32_t watts = m.powerSign ? m.powerSign * editor.fields[0].value : 0;
 		const dispatch::Result r = dispatch::startMode(m.mode, watts, 0, editorDurationMinutes(timeField) * 60UL);
 		popTo(Kind::menu);
+		if (r.ok)
+		{
+			Settings& s = settings::get();
+			if (m.powerSign) s.modeWatts = editor.fields[0].value;
+			s.modeMinutes = editorDurationMinutes(timeField);
+			settings::save();
+		}
 		if (r.ok) showResult(m.name, "Started");
 		else showResult(m.name, "Failed:", r.reason);
 		discardKeys();
@@ -631,9 +652,9 @@ namespace
 		newEditor(m.name, modeEdited, "SET next   BACK cancel");
 		if (m.powerSign)
 		{
-			addField(m.powerLabel, FieldKind::watts, s.maxWatts, settings::MIN_WATTS, s.maxWatts);
+			addField(m.powerLabel, FieldKind::watts, s.modeWatts, settings::MIN_WATTS, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 100);
 		}
-		addDuration("Time", 60);
+		addDuration("Time", s.modeMinutes);
 		openEditor();
 	}
 
@@ -846,7 +867,7 @@ namespace
 
 	void touSaveValue(uint8_t, char* out, size_t size)
 	{
-		snprintf(out, size, "%s", !touLoaded ? "retry" : touChanged ? "changed" : "");
+		snprintf(out, size, "%s", !touLoaded ? "retry" : touChanged ? "unsaved" : "");
 	}
 
 	void touDiscard()
@@ -874,13 +895,35 @@ namespace
 	uint8_t faultCount = 0;
 	bool faultsLoaded = false;
 
+	// Adds a line, word-wrapped to 20 columns (the scroll bar uses the last one); continuation
+	// lines are indented two spaces.
 	void addFaultLine(const char* fmt, ...)
 	{
-		if (faultCount >= FAULT_LINES) return;
+		char text[96];
 		va_list args;
 		va_start(args, fmt);
-		vsnprintf(faultText[faultCount++], COLS + 1, fmt, args);
+		vsnprintf(text, sizeof(text), fmt, args);
 		va_end(args);
+		constexpr size_t WIDTH = COLS - 1;
+		const char* p = text;
+		bool first = true;
+		do
+		{
+			if (faultCount >= FAULT_LINES) return;
+			const size_t indent = first ? 0 : 2;
+			const size_t room = WIDTH - indent;
+			size_t take = strlen(p);
+			if (take > room)
+			{
+				take = room;
+				while (take > 0 && p[take] != ' ') take--;	// Break at a space if there is one
+				if (take == 0) take = room;
+			}
+			snprintf(faultText[faultCount++], COLS + 1, "%*s%.*s", static_cast<int>(indent), "", static_cast<int>(take), p);
+			p += take;
+			while (*p == ' ') p++;
+			first = false;
+		} while (*p);
 	}
 
 	uint32_t u32(const uint16_t* r) { return (static_cast<uint32_t>(r[0]) << 16) | r[1]; }
@@ -1089,10 +1132,10 @@ namespace
 	enum SettingIndex : uint8_t
 	{
 		SET_CHARGE_W, SET_CHARGE_TIME, SET_CHARGE_SOC, SET_DISCHARGE_W, SET_DISCHARGE_TIME, SET_DISCHARGE_SOC,
-		SET_MAX_W, SET_SCREEN_TIMEOUT
+		SET_SCREEN_TIMEOUT
 	};
 	const char* const SETTING_TITLES[] = { "Charge power", "Charge time", "Charge to SOC", "Dischg power", "Dischg time",
-										   "Dischg to SOC", "Max power", "Screen off" };
+										   "Dischg to SOC", "Screen off" };
 
 	void settingValue(uint8_t index, char* out, size_t size)
 	{
@@ -1105,7 +1148,6 @@ namespace
 		case SET_DISCHARGE_W: formatWatts(out, size, s.dischargeWatts); break;
 		case SET_DISCHARGE_TIME: formatDuration(out, size, s.dischargeMinutes); break;
 		case SET_DISCHARGE_SOC: snprintf(out, size, "%u%%", s.dischargeSoc); break;
-		case SET_MAX_W: formatWatts(out, size, s.maxWatts); break;
 		case SET_SCREEN_TIMEOUT:
 			if (s.screenTimeoutSeconds == 0) snprintf(out, size, "never");
 			else snprintf(out, size, "%us", s.screenTimeoutSeconds);
@@ -1126,11 +1168,10 @@ namespace
 		case SET_DISCHARGE_W: s.dischargeWatts = editor.fields[0].value; break;
 		case SET_DISCHARGE_TIME: s.dischargeMinutes = editorDurationMinutes(0); break;
 		case SET_DISCHARGE_SOC: s.dischargeSoc = editor.fields[0].value; break;
-		case SET_MAX_W: s.maxWatts = editor.fields[0].value; break;
 		case SET_SCREEN_TIMEOUT: s.screenTimeoutSeconds = editor.fields[0].value; break;
 		default: break;
 		}
-		settings::save();	// Also re-clamps charge/discharge power under a lowered maximum
+		settings::save();
 		pop();
 	}
 
@@ -1141,13 +1182,12 @@ namespace
 		newEditor(SETTING_TITLES[index], settingEdited);
 		switch (index)
 		{
-		case SET_CHARGE_W: addField("Power", FieldKind::watts, s.chargeWatts, settings::MIN_WATTS, s.maxWatts); break;
+		case SET_CHARGE_W: addField("Power", FieldKind::watts, s.chargeWatts, settings::MIN_WATTS, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 100); break;
 		case SET_CHARGE_TIME: addDuration("Time", s.chargeMinutes); break;
 		case SET_CHARGE_SOC: addField("Until SOC", FieldKind::percent, s.chargeSoc, 0, 100); break;
-		case SET_DISCHARGE_W: addField("Power", FieldKind::watts, s.dischargeWatts, settings::MIN_WATTS, s.maxWatts); break;
+		case SET_DISCHARGE_W: addField("Power", FieldKind::watts, s.dischargeWatts, settings::MIN_WATTS, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 100); break;
 		case SET_DISCHARGE_TIME: addDuration("Time", s.dischargeMinutes); break;
 		case SET_DISCHARGE_SOC: addField("Down to SOC", FieldKind::percent, s.dischargeSoc, 0, 100); break;
-		case SET_MAX_W: addField("Max power", FieldKind::watts, s.maxWatts, 100, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 10); break;
 		case SET_SCREEN_TIMEOUT: addField("Off after", FieldKind::seconds, s.screenTimeoutSeconds, 0, 3600, 10); break;
 		default: return;
 		}
@@ -1575,7 +1615,7 @@ namespace
 		{ "Dis1", openTouPeriod, 2, touPeriodValue },
 		{ "Dis2", openTouPeriod, 3, touPeriodValue },
 		{ "Backup reserve", openTouPercent, TOU_RESERVE, touPercentValue },
-		{ "Save to inverter", openTouSave, 0, touSaveValue },
+		{ "Save changes", openTouSave, 0, touSaveValue },
 	};
 	const Menu TOU_MENU = { "Time of use", TOU_ITEMS, sizeof(TOU_ITEMS) / sizeof(TOU_ITEMS[0]), touLoad, touLeave };
 
@@ -1592,7 +1632,6 @@ namespace
 		{ "Dischg power", openSetting, SET_DISCHARGE_W, settingValue },
 		{ "Dischg time", openSetting, SET_DISCHARGE_TIME, settingValue },
 		{ "Dischg to SOC", openSetting, SET_DISCHARGE_SOC, settingValue },
-		{ "Max power", openSetting, SET_MAX_W, settingValue },
 		{ "Screen off", openSetting, SET_SCREEN_TIMEOUT, settingValue },
 		{ "Power-cycle help", openHelp, 0, nullptr },
 		{ "Restart device", openRestart, 0, nullptr },

@@ -71,7 +71,7 @@ The panel is for **managing** the inverter - the things a SMILE5's own display a
 | Confirm | SET or MID: go.  RST or LEFT: back |
 | Long pages | UP / DOWN: scroll.  SET: refresh or act (see the bottom line).  RST: back |
 
-**Header flags** (top right): a flashing `*` (running), `R` (inverter answering on RS485), `W` (WiFi), `E` (Ethernet link to the inverter), `G` (answering Modbus TCP itself) or `N` (forwarding to the inverter's own Modbus TCP), and the number of Modbus TCP clients connected.
+**Header flags** (top right), e.g. `*RWEG1`: `*` flashes while the firmware runs; `R` the inverter is answering on RS485; `W` WiFi connected; `E` Ethernet link to the inverter's LAN port; `G` gateway mode - AlphaRTU2TCP answers Modbus TCP itself over RS485 (always, on a B3) - or `N` when forwarding to an inverter's own Modbus TCP server; and the number of Modbus TCP clients connected (`1` = e.g. Home Assistant).
 
 **Status pages**
 - **Overview:** mode, state of charge with a bar, battery, grid, solar and house load power.
@@ -80,17 +80,17 @@ The panel is for **managing** the inverter - the things a SMILE5's own display a
 
 **Menu**
 - **Dispatch**
-  - *Force charge* / *Force discharge*: power, time (hh:mm), target SOC - pre-filled from your defaults, confirmed before sending.  Ends by itself once the target is reached.
-  - *Other modes*, each on a timer: PV-only charging, Load following (with a discharge limit), Maximise output, Normal + limit, Optimise consumption, Charge from grid, No battery charge.
+  - *Force charge* / *Force discharge*: power (up to 32kW - the inverter holds itself to its own limit, ~3kW on a B3), time (hh:mm), target SOC - pre-filled with what you last sent, confirmed before sending.  Ends by itself once the target is reached.
+  - *Other modes*, each on a timer (power and time pre-filled with what you last used): PV-only charging, Load following (with a discharge limit), Maximise output, Normal + limit, Optimise consumption, Charge from grid, No battery charge.
   - *Active dispatch*: what the inverter has been told to do (by the panel, Home Assistant or anything else) - SET stops it.
   - *Stop*: back to normal.
-- **Time of use**: read from the inverter when you open it - charge periods on/off, charge periods 1 and 2 (HH:MM-HH:MM), stop-charging SOC, discharge periods on/off, discharge periods 1 and 2, backup reserve.  Change what you like, then *Save to inverter*: one write, read back to confirm it stuck.  Leaving with unsaved changes asks first.
+- **Time of use**: read from the inverter when you open it - charge periods on/off, charge periods 1 and 2 (HH:MM-HH:MM), stop-charging SOC, discharge periods on/off, discharge periods 1 and 2, backup reserve.  Change what you like, then *Save changes*: one write, read back to confirm it stuck.  Leaving with unsaved changes asks first.
 - **Faults & status**: system, inverter and battery faults and warnings in words (raw values underneath), battery and relay status, working mode, lowest/highest cell voltage and temperature.  SET re-reads.
 - **Clock**: the inverter's clock beside internet time, live, and how far apart they are; SET sets the inverter's clock.  *Auto sync*: off, or every 1, 6, 12 or 24 hours.
 - **System setup**: AC-coupled PV size, DC PV size (hybrids), max feed-in %.  *Advanced* (behind a warning): system mode AC/DC/hybrid, meter/CT type, grid and PV CT ratios, battery-ready.  Each is written on its own (never as a block - the block also holds the Modbus address) and read back.
 - **Inverter LAN**: the inverter's own network settings as it reports them (DHCP or static, IP, mask, gateway).  *Use DHCP* in one step - handy when an installer left a static address that stops the inverter talking to AlphaRTU2TCP's bridge - or set a static address (it must be in 192.168.50.x for the bridge).  On a SMILE-B3 the change is accepted but doesn't take effect while it's running - expect it at the inverter's next restart.
 - **Grid code**: the current safety standard (e.g. G99) and the full list from AlphaESS's V1.39 document.  Changing it takes two warning screens - **the grid code is part of your DNO connection approval; change it only when approved** - then it's written, the 27 trip settings are compared before and after, and the result says how many the inverter changed.  *Trip settings* lists them (view only).
-- **AlphaRTU2TCP**: default force charge/discharge values, max power, screen timeout, *Power-cycle help* (below), restart AlphaRTU2TCP.
+- **AlphaRTU2TCP**: force charge/discharge starting values, screen timeout, *Power-cycle help* (below), restart AlphaRTU2TCP.
 
 Not offered, on purpose: the Modbus address and baud rate (changing them cuts AlphaRTU2TCP off), the battery's main switch, factory reset and AlphaESS's factory/test registers, and restarting the inverter over Modbus (AlphaESS document a register for it, but the same register does a factory reset with a different value, and no B3 has been known to support it).
 
