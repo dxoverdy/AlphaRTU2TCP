@@ -136,6 +136,19 @@ Both boards use the same GPIOs (`include/pins.h`); only where the pins sit diffe
 5. **Afterwards, over WiFi:** `pio run -e esp32-ota -t upload` sends it to `AlphaRTU2TCP.local` using your OTA password.  If `.local` names don't work on your network, reserve an IP address for the device in your router, set it as `upload_port` under `[env:esp32-ota-ip]` in `platformio.ini`, and use `pio run -e esp32-ota-ip -t upload`.
 
 # Front panel
+![A tour of the front panel: status pages, force charge with its confirm screen, time of use, faults, clock sync, connections and the grid code](docs/panel/tour.gif)
+
+*The real panel code, run on a computer by [`tools/panel-sim`](tools/panel-sim/) - exactly what the OLED shows.*
+
+| | | |
+|---|---|---|
+| ![Overview](docs/panel/overview.png) | ![Menu](docs/panel/menu.png) | ![Force charge](docs/panel/force-charge.png) |
+| Overview | Menu | Force charge |
+| ![Confirm](docs/panel/confirm.png) | ![Time of use](docs/panel/time-of-use.png) | ![Faults and status](docs/panel/faults.png) |
+| Confirm before sending | Time of use | Faults & status |
+| ![Clock](docs/panel/clock.png) | ![Cloud-off warning](docs/panel/connections-warning.png) | ![Grid code warning](docs/panel/grid-code-warning.png) |
+| Clock sync | Cloud-off warning | Grid code warning |
+
 The panel is for **managing** the inverter, not just reading numbers.  The screen turns off after 2 minutes without a key press (configurable, to spare the OLED).  **Any key wakes it** - that first press does nothing else, so you can't trigger anything by accident.
 
 | Screen | Keys |
