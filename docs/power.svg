@@ -1,16 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 270" width="1100" height="270" role="img" aria-label="DB9 pin 9 through a 1A slow-blow fuse to a 3.3V buck converter feeding the ESP32 3V3 pin; DB9 pin 5 to ground" font-family="Helvetica, Arial, sans-serif">
-<rect width="1100" height="270" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 1040" width="1100" height="1040" role="img" aria-label="Power: DB9 pin 9 through a 1A slow-blow fuse to a 3.3V buck converter feeding the ESP32 3V3 pin; an optional supercapacitor hold-up before the buck; or USB / a 5V supply instead" font-family="Helvetica, Arial, sans-serif">
+<rect width="1100" height="1040" fill="#ffffff"/>
 <text x="20" y="34" font-size="20" fill="#111111" text-anchor="start" font-weight="700">Power from the inverter</text>
 <text x="20" y="58" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">The 3V3 rail feeds the ESP32, W5500, RS485 module and OLED.  Leave VIN / 5V and USB unconnected while the inverter powers the box.</text>
 <rect x="20" y="100" width="150" height="120" rx="6" fill="none" stroke="#111" stroke-width="2"/>
 <text x="95.0" y="90" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">Inverter DB9</text>
-<text x="95.0" y="244" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">female, where the dongle goes</text>
+<text x="95.0" y="242" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">female, where the dongle goes</text>
 <rect x="430" y="100" width="170" height="120" rx="6" fill="none" stroke="#111" stroke-width="2"/>
 <text x="515.0" y="90" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">Buck converter</text>
-<text x="515.0" y="244" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">set to 3.3V before connecting</text>
+<text x="515.0" y="242" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">set to 3.3V before connecting</text>
 <rect x="860" y="100" width="190" height="120" rx="6" fill="none" stroke="#111" stroke-width="2"/>
 <text x="955.0" y="90" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">ESP32</text>
-<text x="955.0" y="244" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">3V3 and GND pins</text>
+<text x="955.0" y="242" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">3V3 and GND pins</text>
 <text x="40" y="140" font-size="13" fill="#111111" text-anchor="start" font-weight="400">pin 9  +5.9V</text>
 <text x="40" y="188" font-size="13" fill="#111111" text-anchor="start" font-weight="400">pin 5  GND</text>
 <text x="452" y="140" font-size="13" fill="#111111" text-anchor="start" font-weight="400">IN+</text>
@@ -27,8 +27,98 @@
 <line x1="340" y1="136" x2="448" y2="136" stroke="#e4002b" stroke-width="3"/>
 <line x1="140" y1="184" x2="448" y2="184" stroke="#111111" stroke-width="3"/>
 <line x1="582" y1="136" x2="875" y2="136" stroke="#e4002b" stroke-width="3"/>
-<text x="700" y="128" font-size="12" fill="#e4002b" text-anchor="middle" font-weight="700">3.3V</text>
+<text x="650" y="128" font-size="12" fill="#e4002b" text-anchor="middle" font-weight="700">3.3V</text>
 <line x1="582" y1="184" x2="875" y2="184" stroke="#111111" stroke-width="3"/>
-<line x1="800" y1="136" x2="800" y2="152" stroke="#e4002b" stroke-width="2"/><line x1="786" y1="152" x2="814" y2="152" stroke="#111" stroke-width="2"/><path d="M786 162 q14 -8 28 0" fill="none" stroke="#111" stroke-width="2"/><line x1="800" y1="158" x2="800" y2="184" stroke="#111" stroke-width="2"/>
-<text x="822" y="164" font-size="12" fill="#6b6b6b" text-anchor="start" font-weight="400">470µF</text>
+<text x="650" y="206" font-size="11" fill="#6b6b6b" text-anchor="middle" font-weight="400">short, thick wires</text>
+<line x1="770" y1="136" x2="770" y2="156.0" stroke="#111111" stroke-width="2"/><line x1="770" y1="164.0" x2="770" y2="184" stroke="#e4002b" stroke-width="2"/>
+<line x1="759" y1="156.0" x2="781" y2="156.0" stroke="#111" stroke-width="2.5"/><path d="M759 168.0 Q770 161.0 781 168.0" fill="none" stroke="#111" stroke-width="2.5"/><text x="757" y="153.0" font-size="12" fill="#e4002b" text-anchor="end" font-weight="700">+</text>
+
+<text x="760" y="108" font-size="11" fill="#6b6b6b" text-anchor="middle" font-weight="400">1000µF 10V</text>
+<line x1="820" y1="136" x2="820" y2="156.0" stroke="#e4002b" stroke-width="2"/><line x1="820" y1="164.0" x2="820" y2="184" stroke="#111111" stroke-width="2"/>
+<line x1="809" y1="156.0" x2="831" y2="156.0" stroke="#111" stroke-width="2.5"/><line x1="809" y1="164.0" x2="831" y2="164.0" stroke="#111" stroke-width="2.5"/>
+<text x="830" y="108" font-size="11" fill="#6b6b6b" text-anchor="middle" font-weight="400">100nF</text>
+<text x="795" y="244" font-size="11" fill="#6b6b6b" text-anchor="middle" font-weight="400">both close to the ESP32</text>
+<circle cx="770" cy="136" r="4" fill="#e4002b"/><circle cx="770" cy="184" r="4" fill="#111111"/>
+<circle cx="820" cy="136" r="4" fill="#e4002b"/><circle cx="820" cy="184" r="4" fill="#111111"/>
+<line x1="20" y1="280" x2="1080" y2="280" stroke="#d0d4da" stroke-width="1"/>
+<text x="20" y="314" font-size="17" fill="#111111" text-anchor="start" font-weight="700">Optional: ride through the inverter switching the DB9 off</text>
+<text x="20" y="336" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">Only needed without a LAN / cloud connection.  It goes between the fuse and the buck's IN+; everything else stays as above.</text>
+<rect x="20" y="380" width="120" height="280" rx="6" fill="none" stroke="#111" stroke-width="2"/>
+<text x="80.0" y="370" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">Inverter DB9</text>
+<text x="40" y="414" font-size="13" fill="#111111" text-anchor="start" font-weight="400">pin 9</text>
+<text x="40" y="634" font-size="13" fill="#111111" text-anchor="start" font-weight="400">pin 5</text>
+<rect x="760" y="380" width="130" height="280" rx="6" fill="none" stroke="#111" stroke-width="2"/>
+<text x="825.0" y="370" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">Buck converter</text>
+<text x="825.0" y="682" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">works down to 4.5V in</text>
+<text x="780" y="414" font-size="13" fill="#111111" text-anchor="start" font-weight="400">IN+</text>
+<text x="780" y="634" font-size="13" fill="#111111" text-anchor="start" font-weight="400">IN-</text>
+<text x="870" y="414" font-size="13" fill="#111111" text-anchor="end" font-weight="400">OUT+</text>
+<text x="870" y="634" font-size="13" fill="#111111" text-anchor="end" font-weight="400">OUT-</text>
+<text x="825" y="524.0" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">→ ESP32 3V3</text>
+<text x="825" y="540.0" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">as above</text>
+<path d="M140 410 L190 410" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M234 410 L300 410" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M318 410 L390 410" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M408 410 L760 410" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M140 630 L760 630" fill="none" stroke="#111111" stroke-width="3" stroke-linejoin="round"/>
+<path d="M560 410 L560 450" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M520 450 L600 450" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M520 450 L520 472" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M520 522 L520 550" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M600 450 L600 476" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M600 496 L600 550" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M520 550 L600 550" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<path d="M560 550 L560 570" fill="none" stroke="#e4002b" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="560" cy="410" r="5" fill="#e4002b"/>
+<circle cx="560" cy="450" r="5" fill="#e4002b"/>
+<circle cx="560" cy="550" r="5" fill="#e4002b"/>
+<circle cx="560" cy="630" r="5" fill="#111111"/>
+<rect x="190" y="401" width="44" height="18" rx="9" fill="#ffffff" stroke="#e4002b" stroke-width="2"/><line x1="196" y1="410" x2="228" y2="410" stroke="#e4002b" stroke-width="1.5"/>
+<text x="212" y="394" font-size="11" fill="#e4002b" text-anchor="middle" font-weight="700">1A slow-blow</text>
+<path d="M300 400L318 410L300 420z" fill="#111"/><path d="M318 399v22M318 399h-5M318 421h5" stroke="#111" stroke-width="2.5" fill="none"/>
+<path d="M390 400L408 410L390 420z" fill="#111"/><path d="M408 399v22M408 399h-5M408 421h5" stroke="#111" stroke-width="2.5" fill="none"/>
+<text x="354" y="390" font-size="11" fill="#111111" text-anchor="middle" font-weight="700">2 × 1N5819 in series</text>
+<text x="354" y="438" font-size="11" fill="#6b6b6b" text-anchor="middle" font-weight="400">band (cathode) towards the buck</text>
+<text x="560" y="396" font-size="12" fill="#111111" text-anchor="middle" font-weight="700">buck input</text>
+<rect x="512" y="472" width="16" height="50" fill="#ffffff" stroke="#111" stroke-width="2.5"/>
+<text x="506" y="502" font-size="12" fill="#111111" text-anchor="end" font-weight="700">22Ω 1W</text>
+<path d="M590 495L600 477L610 495z" fill="#111"/><path d="M589 477h22M589 477v5M611 477v-5" stroke="#111" stroke-width="2.5" fill="none"/>
+<text x="616" y="484" font-size="12" fill="#111111" text-anchor="start" font-weight="700">1N5819</text>
+<text x="616" y="500" font-size="11" fill="#6b6b6b" text-anchor="start" font-weight="400">anode at the</text>
+<text x="616" y="514" font-size="11" fill="#6b6b6b" text-anchor="start" font-weight="400">supercap +</text>
+<line x1="560" y1="570" x2="560" y2="595.0" stroke="#e4002b" stroke-width="3"/><line x1="560" y1="605.0" x2="560" y2="630" stroke="#111111" stroke-width="3"/><rect x="544" y="592.0" width="32" height="5" fill="#111"/><path d="M544 609.0 Q560 601.0 576 609.0" fill="none" stroke="#111" stroke-width="4"/><text x="540" y="594.0" font-size="14" fill="#e4002b" text-anchor="end" font-weight="700">+</text>
+
+<text x="586" y="586" font-size="12" fill="#111111" text-anchor="start" font-weight="700">Supercapacitor</text>
+<text x="586" y="602" font-size="12" fill="#111111" text-anchor="start" font-weight="700">1.5F 5.5V</text>
+<text x="586" y="618" font-size="11" fill="#6b6b6b" text-anchor="start" font-weight="400">- to GND</text>
+<rect x="270" y="358" width="420" height="292" rx="8" fill="none" stroke="#8a8a8a" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="280" y="624" font-size="11" fill="#8a8a8a" text-anchor="start" font-weight="700">optional hold-up</text>
+<text x="20" y="714" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">Charges through 22Ω (limits the surge from the inverter), discharges through the diode. The two series diodes keep the supercapacitor below its 5.5V</text>
+<text x="20" y="731" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">rating. The buck must work down to 4.5V in.</text>
+<line x1="20" y1="750" x2="1080" y2="750" stroke="#d0d4da" stroke-width="1"/>
+<text x="20" y="784" font-size="17" fill="#111111" text-anchor="start" font-weight="700">Alternative: power from USB or a 5V supply</text>
+<rect x="20" y="830" width="210" height="50" rx="6" fill="none" stroke="#111" stroke-width="2"/>
+<text x="125.0" y="820" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">USB charger or computer</text>
+<rect x="20" y="930" width="210" height="74" rx="6" fill="none" stroke="#111" stroke-width="2"/>
+<text x="125.0" y="920" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">5V supply, at least 1A</text>
+<text x="40" y="960" font-size="13" fill="#111111" text-anchor="start" font-weight="400">+5V</text>
+<text x="40" y="992" font-size="13" fill="#111111" text-anchor="start" font-weight="400">GND</text>
+<rect x="480" y="820" width="230" height="194" rx="6" fill="none" stroke="#111" stroke-width="2"/>
+<text x="595.0" y="810" font-size="14" fill="#111111" text-anchor="middle" font-weight="700">ESP32 board</text>
+<rect x="480" y="840" width="44" height="30" rx="3" fill="#c9ccd1"/>
+<text x="502" y="859" font-size="11" fill="#2a2e35" text-anchor="middle" font-weight="700">USB</text>
+<text x="694" y="960" font-size="13" fill="#111111" text-anchor="end" font-weight="400">5V / VIN pin</text>
+<text x="694" y="992" font-size="13" fill="#111111" text-anchor="end" font-weight="400">GND pin</text>
+<text x="540" y="890" font-size="12" fill="#6b6b6b" text-anchor="start" font-weight="400">its own regulator</text>
+<text x="540" y="906" font-size="12" fill="#6b6b6b" text-anchor="start" font-weight="400">→ 3V3 pin → modules</text>
+<path d="M230 855H480" stroke="#555" stroke-width="5" fill="none"/>
+<text x="355" y="846" font-size="12" fill="#6b6b6b" text-anchor="middle" font-weight="400">USB cable</text>
+<line x1="230" y1="956" x2="480" y2="956" stroke="#e4002b" stroke-width="3"/>
+<line x1="230" y1="988" x2="480" y2="988" stroke="#111111" stroke-width="3"/>
+<text x="355" y="910" font-size="14" fill="#6b6b6b" text-anchor="middle" font-weight="700">or</text>
+<text x="750" y="840" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">Then leave the DB9 power unconnected (no</text>
+<text x="750" y="857" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">buck, no fuse). The board's regulator</text>
+<text x="750" y="874" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">supplies the modules from its 3V3 pin: about</text>
+<text x="750" y="891" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">0.5W of heat with the W5500. USB or 5V,</text>
+<text x="750" y="908" font-size="13" fill="#6b6b6b" text-anchor="start" font-weight="400">never both, and never together with the DB9.</text>
 </svg>

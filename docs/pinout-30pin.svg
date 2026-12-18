@@ -108,7 +108,7 @@
 <circle cx="446" cy="686" r="7" fill="#ffffff" stroke="#8a8a8a" stroke-width="2"/>
 <circle cx="446" cy="686" r="2.5" fill="#1d3557"/>
 <text x="460" y="690" font-size="12" fill="#ffffff" text-anchor="start" font-weight="700">VIN</text>
-<text x="350" y="691" font-size="14" text-anchor="end"><tspan fill="#6b6b6b" font-size="12">no power here</tspan>  <tspan fill="#8a8a8a" font-weight="700">Not used</tspan></text>
+<text x="350" y="691" font-size="14" text-anchor="end"><tspan fill="#8a8a8a" font-weight="700">Not used on DB9 power</tspan></text>
 <line x1="654" y1="210" x2="740" y2="210" stroke="#0057d9" stroke-width="3"/>
 <circle cx="654" cy="210" r="7" fill="#0057d9" stroke="#0057d9" stroke-width="2"/>
 <circle cx="654" cy="210" r="2.5" fill="#1d3557"/>
@@ -196,5 +196,5 @@
 <circle cx="654" cy="686" r="7" fill="#e4002b" stroke="#e4002b" stroke-width="2"/>
 <circle cx="654" cy="686" r="2.5" fill="#1d3557"/>
 <text x="640" y="690" font-size="12" fill="#ffffff" text-anchor="end" font-weight="700">3V3</text>
-<text x="750" y="691" font-size="14" text-anchor="start"><tspan fill="#e4002b" font-weight="700">3.3V in from buck</tspan>  <tspan fill="#6b6b6b" font-size="12">+ 470µF, feeds modules</tspan></text>
+<text x="750" y="691" font-size="14" text-anchor="start"><tspan fill="#e4002b" font-weight="700">3.3V in from buck</tspan>  <tspan fill="#6b6b6b" font-size="12">+ 1000µF, feeds modules</tspan></text>
 </svg>

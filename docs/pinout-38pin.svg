@@ -26,7 +26,7 @@
 <circle cx="446" cy="210" r="7" fill="#e4002b" stroke="#e4002b" stroke-width="2"/>
 <circle cx="446" cy="210" r="2.5" fill="#1d3557"/>
 <text x="460" y="214" font-size="12" fill="#ffffff" text-anchor="start" font-weight="700">3V3</text>
-<text x="350" y="215" font-size="14" text-anchor="end"><tspan fill="#6b6b6b" font-size="12">+ 470µF, feeds modules</tspan>  <tspan fill="#e4002b" font-weight="700">3.3V in from buck</tspan></text>
+<text x="350" y="215" font-size="14" text-anchor="end"><tspan fill="#6b6b6b" font-size="12">+ 1000µF, feeds modules</tspan>  <tspan fill="#e4002b" font-weight="700">3.3V in from buck</tspan></text>
 <line x1="446" y1="244" x2="360" y2="244" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="3 4"/>
 <circle cx="446" cy="244" r="7" fill="#ffffff" stroke="#8a8a8a" stroke-width="2"/>
 <circle cx="446" cy="244" r="2.5" fill="#1d3557"/>
@@ -131,7 +131,7 @@
 <circle cx="446" cy="822" r="7" fill="#ffffff" stroke="#8a8a8a" stroke-width="2"/>
 <circle cx="446" cy="822" r="2.5" fill="#1d3557"/>
 <text x="460" y="826" font-size="12" fill="#ffffff" text-anchor="start" font-weight="700">5V</text>
-<text x="350" y="827" font-size="14" text-anchor="end"><tspan fill="#6b6b6b" font-size="12">no power here</tspan>  <tspan fill="#8a8a8a" font-weight="700">Not used</tspan></text>
+<text x="350" y="827" font-size="14" text-anchor="end"><tspan fill="#8a8a8a" font-weight="700">Not used on DB9 power</tspan></text>
 <line x1="654" y1="210" x2="740" y2="210" stroke="#111111" stroke-width="3"/>
 <circle cx="654" cy="210" r="7" fill="#111111" stroke="#ffffff" stroke-width="2"/>
 <circle cx="654" cy="210" r="2.5" fill="#1d3557"/>
