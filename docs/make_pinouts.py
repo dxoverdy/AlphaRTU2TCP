@@ -446,13 +446,14 @@ def power():
     b += text(node + 56, top + 90, "anode at the", 11, MUTE) + text(node + 56, top + 104, "supercap +", 11, MUTE)
     b += supercap_v(node, top + 160, gnd)
     b += text(node + 26, top + 176, "Supercapacitor", 12, weight="700")
-    b += text(node + 26, top + 192, "1.5F 5.5V", 12, weight="700")
-    b += text(node + 26, top + 208, "- to GND", 11, MUTE)
+    b += text(node + 26, top + 192, "2 x 3F 3.0V in series", 12, weight="700")
+    b += text(node + 26, top + 208, "low ESR, 1k across each", 11, MUTE)
+    b += text(node + 26, top + 224, "- to GND", 11, MUTE)
     b += (f'<rect x="270" y="{top - 52}" width="420" height="{gnd - top + 72}" rx="8" fill="none" '
           f'stroke="{COL["no"]}" stroke-width="2" stroke-dasharray="8 6"/>\n')
     b += text(280, gnd - 6, "optional hold-up", 11, COL["no"], weight="700")
     note = ("Charges through 22Ω (limits the surge from the inverter), discharges through the diode.  "
-            "The two series diodes keep the supercapacitor below its 5.5V rating.  "
+            "The two series diodes keep the cells below their 6V rating.  Use low-ESR cylindrical cells, not coin-stack backup caps.  "
             "The buck must work down to 4.5V in.")
     b += lines(20, gnd + 84, wrap(note, 150), 13, MUTE)
 
