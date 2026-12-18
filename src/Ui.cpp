@@ -305,12 +305,12 @@ namespace
 		Field fields[12];
 		uint8_t count = 0;
 		uint8_t focus = 0;
-		const char* footer = "SET save   BACK cancel";
+		const char* footer = "SET save  BACK cancel";
 		void (*done)() = nullptr;	// SET on the editor
 	};
 	Editor editor;
 
-	void newEditor(const char* title, void (*done)(), const char* footer = "SET save   BACK cancel")
+	void newEditor(const char* title, void (*done)(), const char* footer = "SET save  BACK cancel")
 	{
 		editor = Editor();
 		strlcpy(editor.title, title, sizeof(editor.title));
@@ -571,7 +571,7 @@ namespace
 		const Settings& s = settings::get();
 		forceKind = static_cast<Force>(arg);
 		const bool charge = forceKind == Force::charge;
-		newEditor(charge ? "Force charge" : "Force discharge", forceEdited, "SET next   BACK cancel");
+		newEditor(charge ? "Force charge" : "Force discharge", forceEdited, "SET next  BACK cancel");
 		addField("Power", FieldKind::watts, charge ? s.chargeWatts : s.dischargeWatts, settings::MIN_WATTS, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 100);
 		addDuration("Time", charge ? s.chargeMinutes : s.dischargeMinutes);
 		addField(charge ? "Until SOC" : "Down to SOC", FieldKind::percent, charge ? s.chargeSoc : s.dischargeSoc, 0, 100);
@@ -649,7 +649,7 @@ namespace
 		modeChoice = arg;
 		const ModeInfo& m = OTHER_MODES[arg];
 		const Settings& s = settings::get();
-		newEditor(m.name, modeEdited, "SET next   BACK cancel");
+		newEditor(m.name, modeEdited, "SET next  BACK cancel");
 		if (m.powerSign)
 		{
 			addField(m.powerLabel, FieldKind::watts, s.modeWatts, settings::MIN_WATTS, static_cast<int32_t>(ABSOLUTE_MAX_WATTS), 100);
@@ -677,12 +677,14 @@ namespace
 	uint16_t dispatchRegs[alpha::DISPATCH_BLOCK_COUNT] = {};
 	bool dispatchRead = false;
 	uint32_t pageReadAt = 0;
+	bool pageRead = false;
 
 	void drawActiveDispatch()
 	{
-		if (millis() - pageReadAt > 3000 || pageReadAt == 0)
+		if (!pageRead || millis() - pageReadAt > 3000)
 		{
-			pageReadAt = millis() | 1;
+			pageRead = true;
+			pageReadAt = millis();
 			dispatchRead = inverter::online() && bus::read(alpha::DISPATCH_START, alpha::DISPATCH_BLOCK_COUNT, dispatchRegs, false) == ModbusResult::ok;
 		}
 		if (!dispatchRead)
@@ -769,7 +771,7 @@ namespace
 		if (!touLoaded) return;
 		touPeriodChoice = arg;
 		const PeriodRegs& p = PERIODS[arg];
-		newEditor(p.name, touPeriodEdited, "SET keep   BACK cancel");
+		newEditor(p.name, touPeriodEdited, "SET keep  BACK cancel");
 		addPeriod("From-to", tou[p.startH], tou[p.startM], tou[p.stopH], tou[p.stopM]);
 		openEditor();
 	}
@@ -795,7 +797,7 @@ namespace
 	{
 		if (!touLoaded) return;
 		touFlagBit = bit;
-		newEditor(bit == 0 ? "Charge periods" : "Discharge periods", touFlagEdited, "SET keep   BACK cancel");
+		newEditor(bit == 0 ? "Charge periods" : "Discharge periods", touFlagEdited, "SET keep  BACK cancel");
 		addField("Use periods", FieldKind::choice, (tou[TOU_FLAG] >> bit) & 1, 0, 1, 1, true, ':', ON_OFF);
 		openEditor();
 	}
@@ -819,7 +821,7 @@ namespace
 	{
 		if (!touLoaded) return;
 		touPercentIndex = index;
-		newEditor(index == TOU_CHARGE_CUT ? "Charge stop SOC" : "Backup reserve", touPercentEdited, "SET keep   BACK cancel");
+		newEditor(index == TOU_CHARGE_CUT ? "Charge stop SOC" : "Backup reserve", touPercentEdited, "SET keep  BACK cancel");
 		addField(index == TOU_CHARGE_CUT ? "Stop at" : "Keep", FieldKind::percent, tou[index], index == TOU_CHARGE_CUT ? 10 : 0, 100);
 		openEditor();
 	}
@@ -1011,7 +1013,7 @@ namespace
 		"4 Grid AC breaker",
 		"-- Switch on --",
 		"1 Grid AC breaker",
-		"2 PV inverter isolator",
+		"2 PV isolator",
 		"3 Each battery: hold",
 		"  button till LED on",
 		"4 80A battery switch",
@@ -1041,6 +1043,7 @@ namespace
 	// ==========================================================================================
 	clocksync::Reading clockReading;
 	uint32_t clockReadAt = 0;
+	bool clockRead = false;
 	char clockStatus[COLS + 1] = "";
 
 	void formatClock(char* out, size_t size, time_t t)
@@ -1054,10 +1057,11 @@ namespace
 
 	void drawClock()
 	{
-		if (clockReadAt == 0 || millis() - clockReadAt >= 2000)
+		if (!clockRead || millis() - clockReadAt >= 2000)
 		{
 			clockReading = clocksync::read();
-			clockReadAt = millis() | 1;
+			clockRead = true;
+			clockReadAt = millis();
 		}
 		char value[COLS + 1];
 		// Between reads, count the seconds on from the last one so the display ticks smoothly.
@@ -1086,7 +1090,8 @@ namespace
 		if (ok) snprintf(clockStatus, sizeof(clockStatus), "Synced (was %+lds)", static_cast<long>(before.offsetSeconds));
 		else snprintf(clockStatus, sizeof(clockStatus), clocksync::internetTimeKnown() ? "Sync failed" : "No internet time");
 		clockReading = after;
-		clockReadAt = millis() | 1;
+		clockRead = true;
+		clockReadAt = millis();
 		discardKeys();
 	}
 
@@ -1121,7 +1126,7 @@ namespace
 
 	void openClockPage(uint8_t)
 	{
-		clockReadAt = 0;
+		clockRead = false;
 		clockStatus[0] = '\0';
 		openPage(PageId::clock);
 	}
@@ -1222,7 +1227,7 @@ namespace
 
 	void openActiveDispatch(uint8_t)
 	{
-		pageReadAt = 0;
+		pageRead = false;
 		openPage(PageId::activeDispatch);
 	}
 
@@ -1347,7 +1352,7 @@ namespace
 		if (!regOk[i]) { systemLoad(); return; }
 		const RegSetting& r = REG_SETTINGS[i];
 		regChoice = i;
-		newEditor(r.title, regEdited, "SET next   BACK cancel");
+		newEditor(r.title, regEdited, "SET next  BACK cancel");
 		addField(r.title, r.kind, regValue[i], r.min, r.max, r.step, r.kind == FieldKind::choice, ':', r.choices, r.unit);
 		openEditor();
 	}
@@ -1449,7 +1454,7 @@ namespace
 	void openStatic(uint8_t)
 	{
 		if (!netLoaded) { networkLoad(); return; }
-		newEditor("Static IP", staticEdited, "SET next   BACK cancel");
+		newEditor("Static IP", staticEdited, "SET next  BACK cancel");
 		addIp("IP", netRegs[1], netRegs[2]);
 		addIp("Mask", netRegs[3], netRegs[4]);
 		addIp("Gw", netRegs[5], netRegs[6]);
@@ -1543,7 +1548,7 @@ namespace
 			if (code == safety[0]) current = gridNameCount;
 			gridNames[gridNameCount++] = alphatext::gridCodeName(code);
 		}
-		newEditor("Grid code", gridEdited, "SET next   BACK cancel");
+		newEditor("Grid code", gridEdited, "SET next  BACK cancel");
 		addField("Standard", FieldKind::choice, current, 0, gridNameCount - 1, 1, true, ':', gridNames);
 		openEditor();
 	}

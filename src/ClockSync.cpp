@@ -15,7 +15,8 @@ namespace
 	constexpr uint32_t RETRY_MS = 5UL * 60 * 1000;	// After a failed scheduled sync
 
 	bool started = false;
-	uint32_t lastSyncAt = 0;		// millis(); 0 = never
+	uint32_t lastSyncAt = 0;		// millis()
+	bool synced = false;			// lastSyncAt is valid
 	uint32_t lastAttemptAt = 0;
 	int32_t lastCorrection = 0;
 
@@ -100,7 +101,8 @@ namespace clocksync
 		after = read();
 		if (ok)
 		{
-			lastSyncAt = millis() | 1;
+			lastSyncAt = millis();
+			synced = true;
 			lastCorrection = before.inverterOk ? before.offsetSeconds : 0;
 			LOGF("Clock: inverter was %+lds, set from internet time; now %+lds", static_cast<long>(lastCorrection),
 				 static_cast<long>(after.offsetSeconds));
@@ -120,7 +122,7 @@ namespace clocksync
 			return;
 		}
 		const uint32_t now = millis();
-		const bool due = lastSyncAt == 0 || now - lastSyncAt >= hours * 3600000UL;
+		const bool due = !synced || now - lastSyncAt >= hours * 3600000UL;
 		if (!due || (lastAttemptAt && now - lastAttemptAt < RETRY_MS))
 		{
 			return;
@@ -133,7 +135,8 @@ namespace clocksync
 		}
 		if (abs(r.offsetSeconds) < static_cast<int32_t>(CLOCK_SYNC_MIN_DRIFT_SECONDS))
 		{
-			lastSyncAt = now | 1;		// Close enough: count it as checked
+			lastSyncAt = now;		// Close enough: count it as checked
+			synced = true;
 			lastCorrection = r.offsetSeconds;
 			LOGF("Clock: inverter within %lds of internet time, left alone", static_cast<long>(r.offsetSeconds));
 			return;
@@ -144,7 +147,7 @@ namespace clocksync
 
 	uint32_t lastSyncAgeSeconds()
 	{
-		return lastSyncAt ? (millis() - lastSyncAt) / 1000 : UINT32_MAX;
+		return synced ? (millis() - lastSyncAt) / 1000 : UINT32_MAX;
 	}
 
 	int32_t lastCorrectionSeconds()
