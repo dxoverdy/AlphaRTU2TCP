@@ -48,5 +48,6 @@ private:
 	uint32_t _lastFinished = 0;
 
 	bool waitForByte();
+	ModbusResult failAndDrain(ModbusResult r);
 	void dump(bool transmit, const uint8_t* frame, size_t length);
 };

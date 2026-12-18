@@ -78,6 +78,39 @@ uint16_t ModbusRtu::crc16(const uint8_t* data, size_t length)
 	return crc;
 }
 
+// After a failed or garbled exchange, let the line go quiet before anything else is sent: a slow
+// inverter's late reply to THIS request would otherwise be taken as the reply to the NEXT one
+// (seen on a SMILE-B3 whose EMS had slowed down: grid power read as 32000, which was a dispatch
+// register's value).  Modbus RTU replies don't say which registers they are, so the only safe
+// thing is to swallow everything until 300ms of silence (2s at most).
+ModbusResult ModbusRtu::failAndDrain(ModbusResult r)
+{
+	constexpr uint32_t QUIET_MS = 300;
+	constexpr uint32_t MAX_DRAIN_MS = 2000;
+	const uint32_t start = millis();
+	uint32_t lastByte = millis();
+	size_t drained = 0;
+	while (millis() - lastByte < QUIET_MS && millis() - start < MAX_DRAIN_MS)
+	{
+		if (_serial.available())
+		{
+			_serial.read();
+			drained++;
+			lastByte = millis();
+		}
+		else
+		{
+			delay(1);
+		}
+	}
+	if (drained)
+	{
+		LOGF("RTU: discarded %u late byte%s after a failed request", static_cast<unsigned>(drained), drained == 1 ? "" : "s");
+	}
+	_lastFinished = millis();
+	return r;
+}
+
 bool ModbusRtu::waitForByte()
 {
 	const uint32_t start = millis();
@@ -196,16 +229,21 @@ ModbusResult ModbusRtu::transact(const uint8_t* request, size_t requestLength, u
 
 	if (received == 0)
 	{
-		return ModbusResult::noResponse;
+		return failAndDrain(ModbusResult::noResponse);
 	}
 	if (received < expected)
 	{
-		return timedOut ? ModbusResult::tooShort : ModbusResult::badCrc;
+		return failAndDrain(timedOut ? ModbusResult::tooShort : ModbusResult::badCrc);
 	}
 	const uint16_t calculated = crc16(frame, received - 2);
 	if (frame[received - 2] != (calculated & 0xFF) || frame[received - 1] != (calculated >> 8))
 	{
-		return ModbusResult::badCrc;
+		return failAndDrain(ModbusResult::badCrc);
+	}
+	if ((frame[1] & 0x7F) != request[0])
+	{
+		LOGF("RTU: reply is for function %u, not %u - discarded", frame[1] & 0x7F, request[0]);
+		return failAndDrain(ModbusResult::badCrc);		// A late reply to an earlier request
 	}
 
 	replyLength = received - 3;		// Drop slave id and CRC

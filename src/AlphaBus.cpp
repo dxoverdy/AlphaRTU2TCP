@@ -81,11 +81,27 @@ namespace
 		}
 	}
 
+	bool searching = false;
+	uint8_t consecutiveFailures = 0;
+	uint32_t pausedUntil = 0;		// 0 = not paused
+	bool testing = false;			// The single request after a pause
+
 	ModbusResult send(const uint8_t* request, size_t length, uint8_t* reply, size_t& replyLength, uint8_t* exceptionCode)
 	{
+		if (!searching && pausedUntil)
+		{
+			if (static_cast<int32_t>(millis() - pausedUntil) < 0)
+			{
+				counters.skipped++;
+				replyLength = 0;
+				return ModbusResult::noResponse;
+			}
+			testing = true;			// Pause over: one plain attempt decides
+		}
 		counters.transactions++;
 		ModbusResult r = rtu.transact(request, length, reply, replyLength);
-		for (uint8_t attempt = 0; attempt < RS485_RETRIES && r != ModbusResult::ok && r != ModbusResult::exception &&
+		const uint8_t retries = (searching || testing) ? 0 : RS485_RETRIES;
+		for (uint8_t attempt = 0; attempt < retries && r != ModbusResult::ok && r != ModbusResult::exception &&
 								  r != ModbusResult::invalid; attempt++)
 		{
 			const ModbusResult first = r;
@@ -100,9 +116,45 @@ namespace
 		{
 			*exceptionCode = replyLength >= 2 ? reply[1] : 0;
 		}
-		if (r != ModbusResult::ok && r != ModbusResult::exception)
+		if (r == ModbusResult::ok || r == ModbusResult::exception)
+		{
+			if (pausedUntil)
+			{
+				LOGF("RS485: inverter answering again");
+			}
+			consecutiveFailures = 0;
+			pausedUntil = 0;
+			testing = false;
+		}
+		else if (r != ModbusResult::invalid)
 		{
 			counters.failures++;
+			bool pause = !searching && (testing || ++consecutiveFailures >= RS485_FAILURES_BEFORE_PAUSE);
+			if (pause && !testing)
+			{
+				// Is the inverter really silent, or just not answering these particular registers?
+				// (A B3 ignores reads of registers it doesn't have.)  Ask for one every model has.
+				const uint8_t health[] = { 0x03, 0x10, 0x00, 0x00, 0x01 };		// Grid regulation, 0x1000
+				uint8_t healthReply[8];
+				size_t healthLength = 0;
+				counters.transactions++;
+				const ModbusResult h = rtu.transact(health, sizeof(health), healthReply, healthLength);
+				if (h == ModbusResult::ok || h == ModbusResult::exception)
+				{
+					consecutiveFailures = 0;
+					pause = false;
+				}
+			}
+			if (pause)
+			{
+				if (!pausedUntil)
+				{
+					LOGF("RS485: inverter not answering - pausing requests for %lus at a time",
+						 static_cast<unsigned long>(RS485_PAUSE_MS / 1000));
+				}
+				pausedUntil = (millis() + RS485_PAUSE_MS) | 1;
+				testing = false;
+			}
 		}
 		return r;
 	}
@@ -111,6 +163,8 @@ namespace
 namespace bus
 {
 	void begin(uint32_t baudRate) { rtu.begin(baudRate, ALPHA_SLAVE_ID); }
+	void setSearching(bool on) { searching = on; if (on) { pausedUntil = 0; consecutiveFailures = 0; testing = false; } }
+	bool paused() { return pausedUntil != 0 && static_cast<int32_t>(millis() - pausedUntil) < 0; }
 	void setBaudRate(uint32_t baudRate) { rtu.setBaudRate(baudRate); clearCache(); }
 	uint32_t baudRate() { return rtu.baudRate(); }
 

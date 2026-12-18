@@ -19,6 +19,7 @@ namespace bus
 		uint32_t cacheHits = 0;			// Reads answered from the cache
 		uint32_t failures = 0;			// No reply / bad reply, even after retrying
 		uint32_t retriesThatWorked = 0;	// Failed once, worked on the retry
+		uint32_t skipped = 0;			// Failed at once while the inverter wasn't answering
 	};
 
 	void begin(uint32_t baudRate);
@@ -34,6 +35,10 @@ namespace bus
 	ModbusResult readInt16(uint16_t reg, int32_t& out);
 	ModbusResult readUInt16(uint16_t reg, int32_t& out);
 	ModbusResult readInt32(uint16_t reg, int32_t& out);
+
+	// While searching for the inverter: one attempt per request, and the circuit breaker is off.
+	void setSearching(bool searching);
+	bool paused();					// The circuit breaker is open (inverter not answering)
 
 	void clearCache();
 	const Stats& stats();
