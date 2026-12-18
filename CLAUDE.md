@@ -118,6 +118,15 @@ it on DHCP (expect 192.168.50.2), and check NAT with `ping -b <if> 1.1.1.1` and
 board's DHCP offers never reach macOS's DHCP client, and the Mac sits on 169.254.x.x.  The board's
 DHCP server was fine all along - that cost an evening.
 
+**Before any experiment that changes what the gateway returns** (relay tests, stand-in servers,
+deliberately silent RS485), pause Home Assistant's polling first (service `modbus.stop`, hub
+`alphartu2tcp`; HA restart or `modbus.restart` to resume).  Bogus readings poison the
+total_increasing energy statistics (a 1-minute relay test added 1.9 million kWh).  To repair:
+`recorder/adjust_sum_statistics` on the affected hour (subtract the recorded jump) and
+`utility_meter.calibrate` for the daily meters.
+
+Panel screenshots/GIF: `tools/panel-sim/build.sh` (compiles the real Ui.cpp on the Mac).
+
 ## Next ideas
 - Alerts page on the panel (system/battery/inverter fault registers) like a SMILE 5's display.
 - Gateway: coalesce adjacent client reads; measure real throughput with HA polling.
