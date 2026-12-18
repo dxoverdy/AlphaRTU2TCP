@@ -17,7 +17,8 @@ namespace bus
 	{
 		uint32_t transactions = 0;		// Requests sent over RS485
 		uint32_t cacheHits = 0;			// Reads answered from the cache
-		uint32_t failures = 0;			// No reply / bad reply
+		uint32_t failures = 0;			// No reply / bad reply, even after retrying
+		uint32_t retriesThatWorked = 0;	// Failed once, worked on the retry
 	};
 
 	void begin(uint32_t baudRate);

@@ -31,6 +31,10 @@ constexpr uint32_t RS485_MIN_COMMAND_INTERVAL_MS = 0;
 
 // How long to wait for each byte of a reply.  AlphaESS: response time < 300ms.
 constexpr uint32_t RS485_BYTE_TIMEOUT_MS = 400;
+// Try again this many times when the inverter doesn't reply (or the reply is garbled), before a
+// Modbus TCP client or the panel is told it failed.  Overnight on a SMILE-B3, about 1 in 1,300
+// requests went unanswered and the next one worked.  Modbus exceptions are never retried.
+constexpr uint8_t RS485_RETRIES = 1;
 
 // Register values are reused for this long, shared by the front panel and every Modbus TCP
 // client, so the RS485 link isn't asked the same thing repeatedly.  AlphaESS's own systems

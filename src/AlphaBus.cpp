@@ -84,7 +84,18 @@ namespace
 	ModbusResult send(const uint8_t* request, size_t length, uint8_t* reply, size_t& replyLength, uint8_t* exceptionCode)
 	{
 		counters.transactions++;
-		const ModbusResult r = rtu.transact(request, length, reply, replyLength);
+		ModbusResult r = rtu.transact(request, length, reply, replyLength);
+		for (uint8_t attempt = 0; attempt < RS485_RETRIES && r != ModbusResult::ok && r != ModbusResult::exception &&
+								  r != ModbusResult::invalid; attempt++)
+		{
+			const ModbusResult first = r;
+			r = rtu.transact(request, length, reply, replyLength);
+			if (r == ModbusResult::ok || r == ModbusResult::exception)
+			{
+				counters.retriesThatWorked++;
+				LOGF("RS485: %s, retry OK", modbusResultName(first));
+			}
+		}
 		if (r == ModbusResult::exception && exceptionCode)
 		{
 			*exceptionCode = replyLength >= 2 ? reply[1] : 0;
