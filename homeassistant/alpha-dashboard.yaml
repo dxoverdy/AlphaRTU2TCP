@@ -23,8 +23,8 @@ views:
       card:
         type: markdown
         title: System fault
-        content: The inverter is reporting system fault code **{{ states('sensor.alpha_system_fault')
-          }}**. Check the front panel or AlphaCloud for details.
+        content: The inverter is reporting system fault code **{{ states('sensor.alpha_system_fault') }}**. Check the front
+          panel or AlphaCloud for details.
     - type: conditional
       conditions:
       - condition: state
@@ -145,7 +145,7 @@ views:
       icon: mdi:battery-arrow-down
       color: orange
     - type: history-graph
-      title: Last 6 hours
+      title: Last 6 hours (battery % below)
       hours_to_show: 6
       grid_options:
         columns: full
@@ -158,6 +158,8 @@ views:
         name: Grid
       - entity: sensor.alpha_battery_power
         name: Battery
+      - entity: sensor.alpha_battery_soc
+        name: Battery %
 - type: sections
   title: Today
   path: today
@@ -172,7 +174,7 @@ views:
       heading_style: title
       icon: mdi:chart-line
     - type: history-graph
-      title: Power over 24 hours (W)
+      title: Power and battery, last 24 hours
       hours_to_show: 24
       grid_options:
         columns: full
@@ -190,17 +192,10 @@ views:
         name: Battery charging
       - entity: sensor.alpha_battery_power_discharging
         name: Battery discharging
-    - type: history-graph
-      title: Battery level over 24 hours
-      hours_to_show: 24
-      grid_options:
-        columns: full
-        rows: 4
-      entities:
       - entity: sensor.alpha_battery_soc
-        name: Battery SOC
+        name: Battery %
     - type: statistics-graph
-      title: Hourly average power, last 7 days
+      title: Hourly averages, last 7 days (battery % below)
       days_to_show: 7
       period: hour
       stat_types:
@@ -217,6 +212,7 @@ views:
         name: Grid
       - entity: sensor.alpha_battery_power
         name: Battery
+      - sensor.alpha_battery_soc
   - type: grid
     column_span: 2
     cards:

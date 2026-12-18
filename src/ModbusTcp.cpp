@@ -7,9 +7,12 @@
 #include "EthBridge.h"
 #include "Inverter.h"
 #include "Log.h"
+#include "Settings.h"
 
 namespace
 {
+	ModbusTcpMode mode = MODBUS_TCP_MODE;
+
 	// Modbus TCP frame: 7 byte MBAP header (transaction id, protocol id, length, unit id) + PDU.
 	constexpr size_t MBAP_HEADER = 7;
 	constexpr size_t MAX_PDU = 253;
@@ -120,7 +123,7 @@ namespace
 		uint8_t exceptionCode = 0;
 
 		const bool write = function == FN_WRITE_SINGLE || function == FN_WRITE_MULTIPLE;
-		if ((function != FN_READ_HOLDING && !write) || (write && !MODBUS_TCP_ALLOW_WRITES))
+		if ((function != FN_READ_HOLDING && !write) || (write && !settings::get().modbusTcpWrites))
 		{
 			sendException(c, header, function, EX_ILLEGAL_FUNCTION);
 			return;
@@ -283,6 +286,18 @@ namespace
 	{
 		const uint32_t ip = static_cast<uint32_t>(bridge::clientIp());
 
+		// Forwarding to the inverter's own server rides on the NAT, so not with the cloud off.
+		if (!settings::get().cloud)
+		{
+			if (current == modbustcp::State::forwarded)
+			{
+				LOGF("Modbus TCP: cloud setting off - back to gateway");
+				probedIp = 0;
+				startServer();
+			}
+			return;
+		}
+
 		if (current == modbustcp::State::forwarded)
 		{
 			// Fall back to the gateway if the inverter moved address or its server stopped answering.
@@ -335,7 +350,8 @@ namespace modbustcp
 {
 	void begin()
 	{
-		switch (MODBUS_TCP_MODE)
+		mode = static_cast<ModbusTcpMode>(settings::get().modbusTcpMode);	// A change applies at the next start
+		switch (mode)
 		{
 		case ModbusTcpMode::off:
 			current = State::off;
@@ -354,7 +370,7 @@ namespace modbustcp
 	void loop()
 	{
 		const uint32_t now = millis();
-		if (MODBUS_TCP_MODE == ModbusTcpMode::automatic && bridge::started())
+		if (mode == ModbusTcpMode::automatic && bridge::started())
 		{
 			automatic(now);
 		}

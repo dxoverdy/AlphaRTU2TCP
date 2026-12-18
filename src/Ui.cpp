@@ -1578,6 +1578,75 @@ namespace
 		openPage(PageId::help);
 	}
 
+
+	// ==========================================================================================
+	// Connections: Ethernet bridge, inverter cloud, Modbus TCP mode, TCP writes
+	// ==========================================================================================
+	const char* const MTCP_MODES[] = { "Auto", "RS485 only", "Inverter's", "Off" };	// ModbusTcpMode order
+	const char* const WRITES[] = { "Read-only", "Allowed" };
+	enum ConnIndex : uint8_t { CONN_ETHERNET, CONN_CLOUD, CONN_MODBUS, CONN_WRITES };
+
+	void connValue(uint8_t which, char* out, size_t size)
+	{
+		const Settings& s = settings::get();
+		switch (which)
+		{
+		case CONN_ETHERNET: snprintf(out, size, "%s", s.ethernet ? "On" : "Off"); break;
+		case CONN_CLOUD: snprintf(out, size, "%s", !s.ethernet ? "(no LAN)" : s.cloud ? "On" : "Off"); break;
+		case CONN_MODBUS: snprintf(out, size, "%s", MTCP_MODES[s.modbusTcpMode]); break;
+		case CONN_WRITES: snprintf(out, size, "%s", WRITES[s.modbusTcpWrites ? 1 : 0]); break;
+		default: out[0] = '\0'; break;
+		}
+	}
+
+	uint8_t connChoice = 0;
+
+	void connRestartNow()
+	{
+		showBusy("Restart", "Restarting...");
+		delay(300);
+		ESP.restart();
+	}
+
+	void connEdited()
+	{
+		Settings& s = settings::get();
+		const int32_t v = editor.fields[0].value;
+		bool needsRestart = false;
+		switch (connChoice)
+		{
+		case CONN_ETHERNET: needsRestart = s.ethernet != (v != 0); s.ethernet = v != 0; break;
+		case CONN_CLOUD: s.cloud = v != 0; break;
+		case CONN_MODBUS: needsRestart = s.modbusTcpMode != v; s.modbusTcpMode = static_cast<uint8_t>(v); break;
+		case CONN_WRITES: s.modbusTcpWrites = v != 0; break;
+		default: break;
+		}
+		settings::save();
+		LOGF("Connections changed from the panel");
+		pop();
+		if (needsRestart)
+		{
+			askConfirm("Connections", connRestartNow, "Saved. It takes effect", "after a restart.", "Restart now?", "SET yes  BACK later");
+		}
+	}
+
+	void openConn(uint8_t which)
+	{
+		const Settings& s = settings::get();
+		connChoice = which;
+		static const char* const TITLES[] = { "Ethernet bridge", "Inverter cloud", "Modbus TCP", "TCP writes" };
+		newEditor(TITLES[which], connEdited);
+		switch (which)
+		{
+		case CONN_ETHERNET: addField("Bridge", FieldKind::choice, s.ethernet, 0, 1, 1, true, ':', ON_OFF); break;
+		case CONN_CLOUD: addField("Internet", FieldKind::choice, s.cloud, 0, 1, 1, true, ':', ON_OFF); break;
+		case CONN_MODBUS: addField("Serve", FieldKind::choice, s.modbusTcpMode, 0, 3, 1, true, ':', MTCP_MODES); break;
+		case CONN_WRITES: addField("Writes", FieldKind::choice, s.modbusTcpWrites, 0, 1, 1, true, ':', WRITES); break;
+		default: return;
+		}
+		openEditor();
+	}
+
 	// ==========================================================================================
 	// Menu tables
 	// ==========================================================================================
@@ -1589,6 +1658,7 @@ namespace
 		{ "Clock", openSub, 2, nullptr },
 		{ "System setup", openSub, 5, nullptr },
 		{ "Inverter LAN", openSub, 7, nullptr },
+		{ "Connections", openSub, 9, nullptr },
 		{ "Grid code", openSub, 8, nullptr },
 		{ "AlphaRTU2TCP", openSub, 3, nullptr },
 	};
@@ -1672,10 +1742,18 @@ namespace
 	};
 	const Menu GRID_MENU = { "Grid code", GRID_ITEMS, sizeof(GRID_ITEMS) / sizeof(GRID_ITEMS[0]), gridLoad, nullptr };
 
+	const Item CONN_ITEMS[] = {
+		{ "Ethernet bridge", openConn, CONN_ETHERNET, connValue },
+		{ "Inverter cloud", openConn, CONN_CLOUD, connValue },
+		{ "Modbus TCP", openConn, CONN_MODBUS, connValue },
+		{ "TCP writes", openConn, CONN_WRITES, connValue },
+	};
+	const Menu CONN_MENU = { "Connections", CONN_ITEMS, sizeof(CONN_ITEMS) / sizeof(CONN_ITEMS[0]), nullptr, nullptr };
+
 	void openSub(uint8_t which)
 	{
 		static const Menu* const SUBS[] = { &DISPATCH_MENU, &TOU_MENU, &CLOCK_MENU, &DEVICE_MENU, &OTHER_MODES_MENU,
-											&SYSTEM_MENU, &ADVANCED_MENU, &NETWORK_MENU, &GRID_MENU };
+											&SYSTEM_MENU, &ADVANCED_MENU, &NETWORK_MENU, &GRID_MENU, &CONN_MENU };
 		openMenu(SUBS[which]);
 	}
 

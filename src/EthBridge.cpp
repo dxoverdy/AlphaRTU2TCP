@@ -16,6 +16,7 @@
 #include "config.h"
 #include "pins.h"
 #include "Log.h"
+#include "Settings.h"
 
 namespace
 {
@@ -201,7 +202,7 @@ namespace bridge
 {
 	void begin()
 	{
-		if (!ENABLE_ETHERNET_BRIDGE)
+		if (!ENABLE_ETHERNET_BRIDGE || !settings::get().ethernet)
 		{
 			return;
 		}
@@ -237,8 +238,16 @@ namespace bridge
 			return;
 		}
 
-		// Translate everything arriving on this interface out through WiFi.
-		if (!natEnabled && millis() - lastNatTry >= 1000)
+		// Translate everything arriving on this interface out through WiFi - unless the cloud
+		// setting is off, in which case the inverter gets an address but no way out.
+		const bool wantNat = settings::get().cloud;
+		if (natEnabled && !wantNat)
+		{
+			esp_netif_napt_disable(ethNetif);
+			natEnabled = false;
+			LOGF("Bridge: NAT off (cloud setting off) - inverter has LAN only");
+		}
+		if (!natEnabled && wantNat && millis() - lastNatTry >= 1000)
 		{
 			lastNatTry = millis();
 			if (esp_netif_napt_enable(ethNetif) == ESP_OK)

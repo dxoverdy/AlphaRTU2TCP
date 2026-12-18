@@ -4,6 +4,7 @@ Settings.h - user preferences stored in the ESP32's flash (NVS), edited from the
 #pragma once
 
 #include <Arduino.h>
+#include "config.h"
 
 struct Settings
 {
@@ -17,6 +18,13 @@ struct Settings
 	uint16_t modeMinutes = 60;			// Time last used for the other dispatch modes
 	uint16_t screenTimeoutSeconds = 120;	// 0 = never sleep
 	uint8_t clockSyncHours = 24;		// Set the inverter's clock from internet time every N hours; 0 = off
+
+	// Connections (defaults from config.h).  Ethernet and Modbus TCP mode apply after a restart;
+	// cloud and writes apply straight away.
+	bool ethernet = ENABLE_ETHERNET_BRIDGE;		// Run the W5500 bridge at all
+	bool cloud = true;							// Let the inverter out to the internet (NAT)
+	uint8_t modbusTcpMode = static_cast<uint8_t>(MODBUS_TCP_MODE);	// ModbusTcpMode
+	bool modbusTcpWrites = MODBUS_TCP_ALLOW_WRITES;
 };
 
 namespace settings
