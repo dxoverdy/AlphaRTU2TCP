@@ -37,7 +37,16 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   logged).  No native Modbus TCP on the B3 (probed, no answer).  Dispatch survives a gateway
   restart.  125-register reads work.  Time-period minute registers found (0x085A-0x0861).
   Load test: 4 clients, ~175 req/s for 60s, all correct (MODBUS_TCP_MAX_CLIENTS raised 2 -> 4).
-- Next: HA dashboard (built-in cards vs HACS), settings-menu allow-list (now with minutes).
+- **2026-12-18: "LAN but no internet" (Inverter cloud off) silences the B3's RS485** after ~7 min
+  (recovered when the cloud returned).  Bridge off = no LAN = RS485 fine but DB9 power cycles.
+  So offline builds: no W5500 / bridge off + USB or 5V power.  Cloud-off stays, behind a warning.
+- **Inverter's own Modbus TCP is RELAYED by the bus** (AlphaBus: RS485 or TCP to 192.168.50.x:502),
+  not NAT port-forwarded - works with the cloud off; panel/dispatch/clock go the same way.  Tested
+  against a stand-in server only (no real native-TCP inverter yet).
+- RS485 robustness: one retry; drain the line after any failure (a late reply was once paired with
+  the next request); circuit breaker after 3 failures with a 0x1000 health check (a B3 ignores
+  registers it lacks - those mustn't trip it).
+- Next: solar tests (mode 19 cap, PV-only, optimise consumption), the hold-up capacitor build.
 
 ## Where it came from
 Split out of Alpha2MQTT (github.com/dxoverdy/Alpha2MQTT) in Dec 2026.  Alpha2MQTT stays the MQTT
