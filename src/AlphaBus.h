@@ -36,6 +36,13 @@ namespace bus
 	ModbusResult readUInt16(uint16_t reg, int32_t& out);
 	ModbusResult readInt32(uint16_t reg, int32_t& out);
 
+	// Relay to an inverter's own Modbus TCP server instead of RS485 (0 = RS485).  Everything that
+	// uses the bus - Modbus TCP clients, the panel, dispatch, the clock - then goes over the LAN,
+	// with the same cache, retry and circuit breaker.  AlphaRTU2TCP connects from its own bridge
+	// address, so this needs no routing: it works with the inverter's cloud access off.
+	void setRelay(uint32_t inverterIp);
+	bool relaying();
+
 	// While searching for the inverter: one attempt per request, and the circuit breaker is off.
 	void setSearching(bool searching);
 	bool paused();					// The circuit breaker is open (inverter not answering)

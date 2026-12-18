@@ -20,7 +20,6 @@ namespace
 	constexpr uint32_t CLIENT_IDLE_TIMEOUT_MS = 120000;
 	constexpr uint32_t PROBE_TIMEOUT_MS = 2000;
 	constexpr uint32_t PROBE_RETRY_MS = 60000;
-	constexpr uint32_t FORWARD_RECHECK_MS = 5UL * 60 * 1000;
 	constexpr uint8_t PROBE_ATTEMPTS = 3;
 
 	constexpr uint8_t FN_READ_HOLDING = 0x03;
@@ -50,7 +49,6 @@ namespace
 	uint32_t probedIp = 0;
 	uint8_t probeAttempts = 0;
 	uint32_t lastProbe = 0;
-	uint32_t lastForwardCheck = 0;
 
 	uint16_t be16(const uint8_t* p) { return static_cast<uint16_t>((p[0] << 8) | p[1]); }
 
@@ -63,25 +61,8 @@ namespace
 			serverRunning = true;
 			LOGF("Modbus TCP: gateway listening on port %u", MODBUS_TCP_PORT);
 		}
-		bridge::setForwarding(false);
+		bus::setRelay(0);
 		current = modbustcp::State::gateway;
-	}
-
-	void stopServer()
-	{
-		for (ClientSlot& c : clients)
-		{
-			if (c.inUse)
-			{
-				c.socket.stop();
-				c.inUse = false;
-			}
-		}
-		if (serverRunning)
-		{
-			server.end();
-			serverRunning = false;
-		}
 	}
 
 	void sendPdu(ClientSlot& c, const uint8_t* header, const uint8_t* pdu, size_t pduLength)
@@ -128,7 +109,7 @@ namespace
 			sendException(c, header, function, EX_ILLEGAL_FUNCTION);
 			return;
 		}
-		if (!inverter::online())
+		if (!inverter::online() && !bus::relaying())
 		{
 			sendException(c, header, function, EX_GATEWAY_PATH_UNAVAILABLE);
 			return;
@@ -286,30 +267,15 @@ namespace
 	{
 		const uint32_t ip = static_cast<uint32_t>(bridge::clientIp());
 
-		// Forwarding to the inverter's own server rides on the NAT, so not with the cloud off.
-		if (!settings::get().cloud)
-		{
-			if (current == modbustcp::State::forwarded)
-			{
-				LOGF("Modbus TCP: cloud setting off - back to gateway");
-				probedIp = 0;
-				startServer();
-			}
-			return;
-		}
-
 		if (current == modbustcp::State::forwarded)
 		{
-			// Fall back to the gateway if the inverter moved address or its server stopped answering.
-			if (ip != probedIp || (now - lastForwardCheck >= FORWARD_RECHECK_MS && !inverterAnswersModbusTcp(IPAddress(ip))))
+			// Back to RS485 if the inverter moved address or its server stopped answering (the
+			// bus's circuit breaker opens when it does).
+			if (ip != probedIp || bus::paused())
 			{
-				LOGF("Modbus TCP: inverter's own server unavailable - back to gateway");
+				LOGF("Modbus TCP: inverter's own server unavailable - back to RS485");
 				probedIp = 0;
 				startServer();
-			}
-			if (now - lastForwardCheck >= FORWARD_RECHECK_MS)
-			{
-				lastForwardCheck = now;
 			}
 			return;
 		}
@@ -333,11 +299,9 @@ namespace
 			LOGF("Modbus TCP: checking %s:%u for a native Modbus TCP server", IPAddress(ip).toString().c_str(), MODBUS_TCP_PORT);
 			if (inverterAnswersModbusTcp(IPAddress(ip)))
 			{
-				LOGF("Modbus TCP: inverter has its own server - forwarding port %u to it", MODBUS_TCP_PORT);
-				stopServer();
-				bridge::setForwarding(true);
+				LOGF("Modbus TCP: inverter has its own server - relaying to it");
+				bus::setRelay(ip);
 				current = modbustcp::State::forwarded;
-				lastForwardCheck = now;
 				return;
 			}
 			LOGF("Modbus TCP: no answer from the inverter - staying as gateway");
@@ -356,10 +320,7 @@ namespace modbustcp
 		case ModbusTcpMode::off:
 			current = State::off;
 			break;
-		case ModbusTcpMode::forwardOnly:
-			bridge::setForwarding(true);
-			current = State::forwarded;
-			break;
+		case ModbusTcpMode::forwardOnly:		// Relay as soon as the inverter has an address
 		case ModbusTcpMode::gatewayOnly:
 		case ModbusTcpMode::automatic:
 			startServer();	// Listening before WiFi is up is fine
@@ -373,6 +334,15 @@ namespace modbustcp
 		if (mode == ModbusTcpMode::automatic && bridge::started())
 		{
 			automatic(now);
+		}
+		else if (mode == ModbusTcpMode::forwardOnly)
+		{
+			const uint32_t ip = static_cast<uint32_t>(bridge::clientIp());
+			if (ip && !bus::relaying())
+			{
+				bus::setRelay(ip);
+				current = State::forwarded;
+			}
 		}
 		if (!serverRunning || WiFi.status() != WL_CONNECTED)
 		{

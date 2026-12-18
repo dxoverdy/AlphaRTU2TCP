@@ -1608,10 +1608,25 @@ namespace
 		ESP.restart();
 	}
 
+	void cloudOffConfirmed()
+	{
+		settings::get().cloud = false;
+		settings::save();
+		LOGF("Connections: inverter cloud turned off from the panel");
+		popTo(Kind::menu);
+	}
+
 	void connEdited()
 	{
 		Settings& s = settings::get();
 		const int32_t v = editor.fields[0].value;
+		if (connChoice == CONN_CLOUD && v == 0 && s.cloud)
+		{
+			// A SMILE-B3 stops answering RS485 about 7 minutes after losing the internet
+			// (tested 2026-12-18), which takes the panel and the RS485 gateway down with it.
+			askConfirm("WARNING", cloudOffConfirmed, "A SMILE-B3 stops its", "RS485 ~7min after it", "loses the internet:", "SET: off anyway");
+			return;
+		}
 		bool needsRestart = false;
 		switch (connChoice)
 		{

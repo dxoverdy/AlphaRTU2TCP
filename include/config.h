@@ -75,6 +75,8 @@ constexpr uint8_t W5500_SPI_MHZ = 16;
 enum class ModbusTcpMode { automatic, gatewayOnly, forwardOnly, off };
 constexpr ModbusTcpMode MODBUS_TCP_MODE = ModbusTcpMode::automatic;
 constexpr uint16_t MODBUS_TCP_PORT = 502;
+// Port of the inverter's own Modbus TCP server, when relaying to it.
+constexpr uint16_t MODBUS_TCP_RELAY_PORT = 502;
 // Anything on your network can use port 502.  Writes (functions 6 and 16) change inverter
 // settings - set false to make the gateway read-only.
 constexpr bool MODBUS_TCP_ALLOW_WRITES = true;

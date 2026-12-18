@@ -1,6 +1,7 @@
 #include "AlphaBus.h"
 
 #include <unordered_map>
+#include <WiFi.h>
 
 #include "config.h"
 #include "Log.h"
@@ -20,6 +21,86 @@ namespace
 	};
 
 	ModbusRtu rtu;
+
+	// ---- Relay to the inverter's own Modbus TCP server ----
+	constexpr uint16_t RELAY_PORT = MODBUS_TCP_RELAY_PORT;
+	constexpr uint32_t RELAY_TIMEOUT_MS = 1500;
+	uint32_t relayIp = 0;
+	NetworkClient relay;
+	uint16_t relayTid = 0;
+
+	// Same contract as ModbusRtu::transact: request/reply are PDUs (function code first).
+	ModbusResult relayTransact(const uint8_t* request, size_t length, uint8_t* reply, size_t& replyLength)
+	{
+		replyLength = 0;
+		if (!relay.connected())
+		{
+			relay.stop();
+			if (!relay.connect(IPAddress(relayIp), RELAY_PORT, RELAY_TIMEOUT_MS))
+			{
+				return ModbusResult::noResponse;
+			}
+			relay.setNoDelay(true);
+		}
+		while (relay.available())
+		{
+			relay.read();		// Anything left over from a request that timed out
+		}
+		relayTid++;
+		uint8_t frame[7 + ModbusRtu::MAX_PDU];
+		frame[0] = relayTid >> 8;
+		frame[1] = relayTid & 0xFF;
+		frame[2] = 0;
+		frame[3] = 0;
+		frame[4] = static_cast<uint8_t>((length + 1) >> 8);
+		frame[5] = static_cast<uint8_t>((length + 1) & 0xFF);
+		frame[6] = ALPHA_SLAVE_ID;
+		memcpy(&frame[7], request, length);
+		relay.write(frame, 7 + length);
+
+		// Read whole frames until ours arrives (a late reply to an earlier request is skipped).
+		const uint32_t start = millis();
+		uint8_t in[7 + ModbusRtu::MAX_PDU];
+		size_t got = 0;
+		while (millis() - start < RELAY_TIMEOUT_MS)
+		{
+			if (!relay.available())
+			{
+				delay(1);
+				continue;
+			}
+			got += relay.read(in + got, sizeof(in) - got);
+			while (got >= 7)
+			{
+				const size_t frameLength = 6 + ((in[4] << 8) | in[5]);
+				if (frameLength < 8 || frameLength > sizeof(in))
+				{
+					relay.stop();		// Not Modbus TCP: start afresh next time
+					return ModbusResult::badCrc;
+				}
+				if (got < frameLength)
+				{
+					break;
+				}
+				const bool ours = ((in[0] << 8) | in[1]) == relayTid;
+				if (ours)
+				{
+					replyLength = frameLength - 7;
+					memcpy(reply, &in[7], replyLength);
+					return (reply[0] & 0x80) ? ModbusResult::exception : ModbusResult::ok;
+				}
+				memmove(in, in + frameLength, got - frameLength);
+				got -= frameLength;
+			}
+		}
+		relay.stop();
+		return ModbusResult::noResponse;
+	}
+
+	ModbusResult transport(const uint8_t* request, size_t length, uint8_t* reply, size_t& replyLength)
+	{
+		return relayIp ? relayTransact(request, length, reply, replyLength) : rtu.transact(request, length, reply, replyLength);
+	}
 	std::unordered_map<uint16_t, Cached> cache;
 	bus::Stats counters;
 
@@ -99,13 +180,13 @@ namespace
 			testing = true;			// Pause over: one plain attempt decides
 		}
 		counters.transactions++;
-		ModbusResult r = rtu.transact(request, length, reply, replyLength);
+		ModbusResult r = transport(request, length, reply, replyLength);
 		const uint8_t retries = (searching || testing) ? 0 : RS485_RETRIES;
 		for (uint8_t attempt = 0; attempt < retries && r != ModbusResult::ok && r != ModbusResult::exception &&
 								  r != ModbusResult::invalid; attempt++)
 		{
 			const ModbusResult first = r;
-			r = rtu.transact(request, length, reply, replyLength);
+			r = transport(request, length, reply, replyLength);
 			if (r == ModbusResult::ok || r == ModbusResult::exception)
 			{
 				counters.retriesThatWorked++;
@@ -138,7 +219,7 @@ namespace
 				uint8_t healthReply[8];
 				size_t healthLength = 0;
 				counters.transactions++;
-				const ModbusResult h = rtu.transact(health, sizeof(health), healthReply, healthLength);
+				const ModbusResult h = transport(health, sizeof(health), healthReply, healthLength);
 				if (h == ModbusResult::ok || h == ModbusResult::exception)
 				{
 					consecutiveFailures = 0;
@@ -163,6 +244,18 @@ namespace
 namespace bus
 {
 	void begin(uint32_t baudRate) { rtu.begin(baudRate, ALPHA_SLAVE_ID); }
+	void setRelay(uint32_t inverterIp)
+	{
+		if (inverterIp == relayIp) return;
+		relay.stop();
+		relayIp = inverterIp;
+		pausedUntil = 0;
+		consecutiveFailures = 0;
+		clearCache();
+		if (inverterIp) LOGF("Bus: relaying to the inverter's own Modbus TCP at %s", IPAddress(inverterIp).toString().c_str());
+		else LOGF("Bus: back to RS485");
+	}
+	bool relaying() { return relayIp != 0; }
 	void setSearching(bool on) { searching = on; if (on) { pausedUntil = 0; consecutiveFailures = 0; testing = false; } }
 	bool paused() { return pausedUntil != 0 && static_cast<int32_t>(millis() - pausedUntil) < 0; }
 	void setBaudRate(uint32_t baudRate) { rtu.setBaudRate(baudRate); clearCache(); }
