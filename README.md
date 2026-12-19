@@ -271,13 +271,13 @@ The RS485 side - the panel, the clock sync, and Modbus TCP over RS485 - doesn't 
 | Inverter sees | How it gets there | RS485 | DB9 power |
 |---|---|---|---|
 | Online | Bridge on, cloud on, internet up | ✓ | steady |
-| A network that leads nowhere | Bridge on and *cloud off* - **or your internet is down** | ✗ silent after ~7 minutes, back when the internet returns | steady |
+| A network that leads nowhere | Bridge on and *cloud off* - **or your internet is down** | ✗ silent ~7 minutes after the inverter resets its own link; back ~15s after its link next comes up with the internet available | steady |
 | No network | Bridge off / no W5500 | ✓ | switched off for a few seconds every ~75s (see [Power](#power)) |
 
 **If your internet goes down** (broadband outage) while WiFi stays up, the inverter is in the middle row: after about 7 minutes a SMILE-B3 stops answering RS485, so Modbus TCP over RS485, Home Assistant and the panel's live readings stop until the internet is back - and then recover by themselves.  (The panel's menus, AlphaRTU2TCP's own WiFi and the inverter's normal operation are unaffected; the inverter keeps running its schedule.)  Ways to live with it:
 - **Accept it** for short outages: everything recovers on its own once the internet returns.
 - **Power from USB or 5V and turn the bridge off** for a build that never depends on the internet (no cloud).
-- *Planned:* an internet watchdog that takes the inverter's Ethernet link down when the internet has been unreachable for a couple of minutes - the "no network" state, in which RS485 keeps working - and brings it back afterwards.  It needs one more test first (whether RS485 comes back when the link drops after it has gone silent).
+- *Being tested:* what revives it is the inverter's **Ethernet link coming back up** - RS485 answered about 15 seconds after the link returned, before the inverter even had an address - while taking the link away for 13 minutes did nothing.  So a watchdog that briefly drops and restores the inverter's link every few minutes while the internet is down might keep RS485 alive through an outage.  Not built yet: it needs a test with the internet off for longer.
 
 # Logs, updates and safe mode
 - **Network log:** everything the serial monitor shows is also on port 23.  `nc AlphaRTU2TCP.local 23` (or the IP; PuTTY in Raw mode on Windows) shows the recent history - start-up messages included - then new lines live.  Read-only.  Each start is counted by cause (`Start #N since first flash: ... power loss, ... brownout, ... crash/watchdog`) and every 15 minutes it logs uptime, free memory and WiFi signal.  For every RS485 frame, uncomment `RTU_DEBUG_TX_RX` in `include/config.h`.

@@ -109,6 +109,18 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   | 19 No battery charge | -1000 | covered the house, never charged (the cap needs solar to show) |
 
   So for modes 3 and 5 the power is a discharge limit, written above 32000.
+- **"A network but no internet" silences RS485 after ~7 minutes - by the inverter's own timer.**
+  Tested twice (2026-12-17 with Home Assistant polling, 2026-12-19 with only a light probe): RS485
+  stopped 6m53s and 6m55s after AlphaRTU2TCP stopped routing the inverter's traffic, so it is
+  time-based, not a count of requests.  The 2026-12-19 run, from the moment the cloud went:
+  - 6m24s: the inverter took its own Ethernet link down, up again 4s later (6m28s), and asked for
+    an address again (6m45s) - the EMS restarting its network side.
+  - 6m48s last RS485 reply; 6m55s onwards nothing, at any baud rate.
+  - Taking the inverter's link away completely (bridge off) did **not** bring it back in 13
+    minutes, and the DB9 power cycling did not start in that time either.
+  - **Giving the link back** (bridge on, internet on) brought RS485 back **about 15 seconds later -
+    before the inverter had even been given an address**.  So the link coming up revives it, not
+    the cloud.  The same applies to a broadband outage: the inverter can't tell it from this.
 - **Network settings (0x0808-0x080E) are accepted but not applied while running.**  Writing
   static 192.168.50.99 got a normal reply, but the registers kept showing the live DHCP lease
   (192.168.50.2) and the inverter's LAN didn't change (no link drop, no new DHCP request).  It may
