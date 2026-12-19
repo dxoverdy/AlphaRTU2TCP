@@ -56,6 +56,10 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   POSIX rules checked against the IANA database 2026-2029); Dan's box is on Europe/London.  The
   Economy 7 periods are NOT shifted automatically - Dan's call, he moves them twice a year.
   First real test: the clocks going forward on 2027-03-28 (watch the log for `daylight saving started`).
+- **2026-12-19 DB9 retest: no cycling** with the bridge off for 3h20m+ (night 1 began 2h24m after the
+  network went), nor after recreating night 1's 22:47 moment (3kW grid charge + OTA restart).  Night 1
+  the dongle had just come out; now the cloud shows Network Type Ethernet.  Leading theory: the EMS only
+  revives a dongle it still thinks is its network.  Next: Dan puts the original dongle back, then swaps.
 - **2026-12-19 solar tests done** (survey, "The same modes with solar"): mode 1's power is the charge
   limit (0 = no charging); 3 and 5 limit both ways; 6 = full-rate charge, solar first; 19 exports all
   spare solar.  House load went negative/huge because readers mixed cache ages: AlphaBus now refreshes
