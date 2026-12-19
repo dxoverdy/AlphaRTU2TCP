@@ -343,6 +343,25 @@ template:
         state: "{{ states('sensor.alpha_battery_power') | int(0) | abs }}"
         availability: "{{ has_value('sensor.alpha_battery_power') }}"
 
+  # --- Dispatch status, for the Dispatch tab ------------------------------------------------
+  - sensor:
+      - name: Alpha dispatch status
+        unique_id: alphartu2tcp_dispatch_status
+        icon: mdi:battery-sync
+        state: >
+          {% set names = {1: 'PV-only charging', 3: 'Load following', 4: 'Maximise output', 5: 'Normal + limit',
+                          6: 'Optimise consumption', 7: 'Charge from grid', 19: 'No battery charge'} %}
+          {% set m = states('sensor.alpha_dispatch_mode') | int(0) %}
+          {% set p = states('sensor.alpha_dispatch_power') | int(0) %}
+          {% set soc = states('sensor.alpha_dispatch_soc') | float(0) | round(0) | int %}
+          {% if states('sensor.alpha_dispatch_start') != '1' %}Normal (no dispatch)
+          {% elif m == 2 and p < 0 %}Force charge {{ -p }} W to {{ soc }}%
+          {% elif m == 2 and p > 0 %}Force discharge {{ p }} W to {{ soc }}%
+          {% elif m == 2 %}Holding (0 W)
+          {% else %}{{ names.get(m, 'Mode ' ~ m) }}{{ (' (' ~ (p | abs) ~ ' W limit)') if p != 0 else '' }}
+          {% endif %}
+        availability: "{{ has_value('sensor.alpha_dispatch_start') }}"
+
 sensor:
   # House load has no energy register: integrate the load power.  ("reimann" as in Alpha2MQTT's names.)
   - platform: integration
@@ -380,3 +399,166 @@ utility_meter:
     unique_id: alphartu2tcp_daily_battery_discharge
     source: sensor.alpha_battery_total_discharge_energy
     cycle: daily
+
+# --- Dispatch control (the Dispatch tab): the same commands as the front panel's Dispatch menu ---
+# Each start writes AlphaESS's nine dispatch registers from 0x0880 in one function 16 request:
+# on, power (32000 + W discharges / - W charges, 32 bit), reactive 32000, mode, SOC / 0.4, seconds.
+# AlphaRTU2TCP ends a force charge/discharge by itself once the battery has sat idle for 60s.
+input_number:
+  alpha_charge_power:
+    name: Alpha charge power
+    min: 100
+    max: 6000
+    step: 100
+    mode: box
+    unit_of_measurement: W
+    icon: mdi:battery-arrow-up
+  alpha_charge_minutes:
+    name: Alpha charge time
+    min: 1
+    max: 1439
+    step: 1
+    mode: box
+    unit_of_measurement: min
+    icon: mdi:timer-outline
+  alpha_charge_soc:
+    name: Alpha charge to SOC
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    icon: mdi:battery-high
+  alpha_discharge_power:
+    name: Alpha discharge power
+    min: 100
+    max: 6000
+    step: 100
+    mode: box
+    unit_of_measurement: W
+    icon: mdi:battery-arrow-down
+  alpha_discharge_minutes:
+    name: Alpha discharge time
+    min: 1
+    max: 1439
+    step: 1
+    mode: box
+    unit_of_measurement: min
+    icon: mdi:timer-outline
+  alpha_discharge_soc:
+    name: Alpha discharge to SOC
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    icon: mdi:battery-low
+  alpha_mode_power:
+    name: Alpha mode power limit
+    min: 100
+    max: 6000
+    step: 100
+    mode: box
+    unit_of_measurement: W
+    icon: mdi:speedometer
+  alpha_mode_minutes:
+    name: Alpha mode time
+    min: 1
+    max: 1439
+    step: 1
+    mode: box
+    unit_of_measurement: min
+    icon: mdi:timer-outline
+
+input_select:
+  alpha_dispatch_mode:
+    name: Alpha dispatch mode
+    icon: mdi:format-list-bulleted
+    options:
+      - 1 PV-only charging
+      - 3 Load following
+      - 4 Maximise output
+      - 5 Normal + limit
+      - 6 Optimise consumption
+      - 7 Charge from grid
+      - 19 No battery charge
+
+input_datetime:
+  alpha_dispatch_ends:
+    name: Alpha dispatch ends
+    has_date: true
+    has_time: true
+    icon: mdi:timer-sand
+
+script:
+  alpha_dispatch_charge:
+    alias: Alpha force charge
+    icon: mdi:battery-charging
+    mode: single
+    sequence:
+      - variables:
+          mode_number: 2
+          p: "{{ 32000 - (states('input_number.alpha_charge_power') | int(0)) }}"
+          t: "{{ (states('input_number.alpha_charge_minutes') | int(0)) * 60 }}"
+          soc: "{{ [((states('input_number.alpha_charge_soc') | float(0)) / 0.4) | round(0) | int, 255] | min }}"
+      - &write_dispatch
+        action: modbus.write_register
+        data:
+          hub: alphartu2tcp
+          slave: 85
+          address: 2176
+          value: "{{ [1, p // 65536, p % 65536, 0, 32000, mode_number, soc, t // 65536, t % 65536] }}"
+      - &note_end
+        action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.alpha_dispatch_ends
+        data:
+          timestamp: "{{ now().timestamp() + t }}"
+      - &refresh
+        action: homeassistant.update_entity
+        target:
+          entity_id: [sensor.alpha_dispatch_start, sensor.alpha_dispatch_power, sensor.alpha_dispatch_mode,
+                      sensor.alpha_dispatch_soc, sensor.alpha_dispatch_time]
+  alpha_dispatch_discharge:
+    alias: Alpha force discharge
+    icon: mdi:battery-arrow-down
+    mode: single
+    sequence:
+      - variables:
+          mode_number: 2
+          p: "{{ 32000 + (states('input_number.alpha_discharge_power') | int(0)) }}"
+          t: "{{ (states('input_number.alpha_discharge_minutes') | int(0)) * 60 }}"
+          soc: "{{ [((states('input_number.alpha_discharge_soc') | float(0)) / 0.4) | round(0) | int, 255] | min }}"
+      - *write_dispatch
+      - *note_end
+      - *refresh
+  alpha_dispatch_mode:
+    alias: Alpha start dispatch mode
+    icon: mdi:play-circle-outline
+    mode: single
+    sequence:
+      - variables:
+          mode_number: "{{ states('input_select.alpha_dispatch_mode').split(' ')[0] | int(0) }}"
+          # Modes 3 and 5: + discharge limit (also caps charging); mode 1: - charge limit; others take none.
+          sign: "{{ {1: -1, 3: 1, 5: 1}.get(mode_number, 0) }}"
+          p: "{{ 32000 + sign * (states('input_number.alpha_mode_power') | int(0)) }}"
+          t: "{{ (states('input_number.alpha_mode_minutes') | int(0)) * 60 }}"
+          soc: 0
+      - *write_dispatch
+      - *note_end
+      - *refresh
+  alpha_dispatch_stop:
+    alias: Alpha stop dispatch (normal mode)
+    icon: mdi:stop-circle-outline
+    mode: single
+    sequence:
+      - action: modbus.write_register
+        data:
+          hub: alphartu2tcp
+          slave: 85
+          address: 2176
+          value: [0]
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.alpha_dispatch_ends
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - *refresh
