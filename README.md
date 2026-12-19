@@ -164,9 +164,22 @@ The panel is for **managing** the inverter, not just reading numbers.  The scree
   - *TCP writes*: allowed / read-only (live).
   - Ethernet and Modbus TCP changes take effect after a restart, which the panel offers.
 - **Grid code**: the current safety standard (e.g. G99) and the full list from AlphaESS's V1.39 document.  Changing it takes two warning screens - **the grid code is part of your DNO connection approval; change it only when approved** - then it's written, the 27 trip settings are compared before and after, and the result says how many the inverter changed.  *Trip settings* lists them (view only).
-- **AlphaRTU2TCP**: force charge/discharge starting values, screen timeout, *Power-cycle help* (the manual restart sequence), restart AlphaRTU2TCP.
+- **AlphaRTU2TCP**: *Model* (inverter model) and *Multipliers* (below), force charge/discharge starting values, screen timeout, *Power-cycle help* (the manual restart sequence), restart AlphaRTU2TCP.
 
 Not offered, on purpose: the Modbus address and baud rate (changing them cuts AlphaRTU2TCP off), the battery's main switch, factory reset and AlphaESS's factory/test registers, and restarting the inverter over Modbus (AlphaESS document a register for it, but the same register does a factory reset with a different value, and no B3 is known to support it).
+
+**Inverter model and multipliers.**  AlphaESS models don't all scale a register the same way: a SMILE-B3 reports its inverter temperature in 0.01°C, a SMILE 5 in 0.1°C.  *AlphaRTU2TCP → Model* picks the multipliers for the few registers the panel and dispatch turn into units:
+
+| Register | What | SMILE-B3 | SMILE 5 |
+|---|---|---|---|
+| 0x0102 | Battery SOC | ×0.1 % | ×0.1 % (assumed) |
+| 0x0107 / 0x010A | Cell min / max voltage | ×0.01 V | ×0.01 V (assumed) |
+| 0x010D / 0x0110 | Cell min / max temperature | ×0.1 °C | ×0.1 °C (assumed) |
+| 0x0435 | Inverter temperature | ×0.01 °C | ×0.1 °C |
+| 0x0850 / 0x0855 | Backup reserve / charge stop SOC | ×1 % | ×1 % |
+| 0x0886 | Dispatch SOC | ×0.4 % | ×0.4 % |
+
+"Assumed" means not yet checked: the SMILE 5 tested had no batteries.  For any other model choose *Other*: it starts from the model you had, and *Multipliers* lets you change just the register that reads wrong.  Changing a multiplier on a preset switches to *Other* for you.  If yours needs something different, please open an issue with the register, the raw value and what it should read, so the presets can grow.  Modbus TCP clients always get raw registers - this only affects the panel and dispatch.
 
 # Web panel
 The same front panel in a browser: open **http://AlphaRTU2TCP.local/** (or its IP address) on your home network.  You see the real screen, updated a couple of times a second, and the buttons work exactly like the keys on the box - every menu, setting and dispatch is there.  Keyboard: arrow keys, Enter = MID, space = SET, Escape = BACK.  (The screen view needs the OLED fitted; the API below works without one.)
@@ -183,6 +196,7 @@ The same front panel in a browser: open **http://AlphaRTU2TCP.local/** (or its I
 | `GET /api/settings` | JSON: AlphaRTU2TCP's own settings |
 | `POST /api/settings` | Change any of: `ethernet`, `cloud`, `modbusTcpWrites` (1/0); `modbusTcpMode` (`auto`, `rs485`, `inverter`, `off`); `timeZone` (e.g. `Europe/London`); `clockSyncHours`, `screenTimeoutSeconds`; dispatch starting values `chargeWatts`, `chargeMinutes`, `chargeSoc`, `dischargeWatts`, `dischargeMinutes`, `dischargeSoc`, `modeWatts`, `modeMinutes`.  Saved straight away (out-of-range values are clamped, as on the panel); the reply says `restartNeeded: true` when a change (Ethernet, Modbus TCP mode) only takes effect after a restart |
 | `GET /api/timezones` | The time zone names `timeZone` accepts |
+| `POST /api/settings` (model) | `inverterModel` (`smile-b3`, `smile5`, `other`); one multiplier: `scale.<name>=0.1` with `<name>` one of `batterySoc`, `cellVolts`, `cellTemp`, `inverterTemp`, `reserveStopSoc`, `dispatchSoc` and a value of 0.001, 0.01, 0.1, 0.4, 1 or 10 (switches to `other`).  `GET` shows the model and the `multipliers` in use |
 | `POST /api/restart` | Restart AlphaRTU2TCP |
 | `POST /api/key?k=...` | Press a key: `up`, `down`, `left`, `right`, `mid`, `set`, `back` |
 | `GET /api/screen` | The screen as 1024 bytes (128x64, one bit per pixel, 8-pixel-high strips like the SSD1306's memory) |

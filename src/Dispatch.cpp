@@ -15,6 +15,7 @@ V1.0 EN, 2022-11-11): nine registers from 0x0880 written in one function 0x10 re
 #include "AlphaBus.h"
 #include "Inverter.h"
 #include "Log.h"
+#include "Scaling.h"
 
 namespace
 {
@@ -45,8 +46,10 @@ namespace dispatch
 	Result startMode(uint16_t mode, int32_t signedWatts, uint8_t socPercent, uint32_t seconds)
 	{
 		const uint32_t power = static_cast<uint32_t>(alpha::DISPATCH_POWER_OFFSET + signedWatts);
-		uint32_t soc = static_cast<uint32_t>(socPercent / alpha::DISPATCH_SOC_PER_BIT + 0.5);
-		if (soc > 255) soc = 255;
+		const float perBit = scaling::factor(scaling::DISPATCH_SOC);
+		uint32_t soc = static_cast<uint32_t>(socPercent / perBit + 0.5f);
+		const uint32_t full = static_cast<uint32_t>(100.0f / perBit + 0.5f);	// 250 at 0.4%/bit
+		if (soc > full) soc = full;
 		if (mode != alpha::DISPATCH_MODE_SOC_CONTROL)
 		{
 			LOGF("Dispatch mode %u: %+ld W for %lu s", mode, static_cast<long>(signedWatts), static_cast<unsigned long>(seconds));

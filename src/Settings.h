@@ -6,6 +6,7 @@ Settings.h - user preferences stored in the ESP32's flash (NVS), edited from the
 #include <Arduino.h>
 #include "config.h"
 #include "TimeZones.h"
+#include "Scaling.h"
 
 struct Settings
 {
@@ -20,6 +21,8 @@ struct Settings
 	uint16_t screenTimeoutSeconds = 120;	// 0 = never sleep
 	uint8_t clockSyncHours = 24;		// Set the inverter's clock from internet time every N hours; 0 = off
 	char timeZone[timezones::NAME_SIZE] = CLOCK_TIMEZONE;	// A name from TimeZones.cpp
+	uint8_t inverterModel = scaling::MODEL_SMILE_B3;	// scaling::Model - picks the register multipliers
+	uint8_t scales[scaling::REG_COUNT] = {};	// Multiplier (index into scaling::FACTOR_TEXTS) per register, for Other
 
 	// Connections (defaults from config.h).  Ethernet and Modbus TCP mode apply after a restart;
 	// cloud and writes apply straight away.

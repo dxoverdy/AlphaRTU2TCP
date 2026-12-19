@@ -6,6 +6,7 @@
 #include "AlphaBus.h"
 #include "Dispatch.h"
 #include "Log.h"
+#include "Scaling.h"
 #include "Timing.h"
 
 namespace
@@ -127,7 +128,7 @@ namespace
 					   : power > alpha::DISPATCH_POWER_OFFSET ? inverter::Mode::discharging : inverter::Mode::holding;
 
 		if (!ok(bus::readUInt16(alpha::BATTERY_SOC, v))) { snap.valid = false; return; }
-		next.socTenths = static_cast<uint16_t>(v);
+		next.socTenths = static_cast<uint16_t>(v * scaling::factor(scaling::BATTERY_SOC) * 10.0f + 0.5f);
 		if (!ok(bus::readInt16(alpha::BATTERY_POWER, next.batteryWatts))) { snap.valid = false; return; }
 		if (!ok(bus::readInt32(alpha::GRID_TOTAL_ACTIVE_POWER, next.gridWatts))) { snap.valid = false; return; }
 		int32_t pvMeter = 0;

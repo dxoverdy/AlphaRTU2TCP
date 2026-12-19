@@ -77,6 +77,11 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
   reset; Dan chose no inverter restart), the factory/test block 0x1108-0x1118, EMS DOs.  Settings
   are written one register (or u32 pair) at a time and read back - never the 0x0800 block.
   Register facts: docs/smile-b3-survey.md; texts/lookups: src/AlphaText.cpp (AlphaESS V1.39).
+- **Inverter model / multipliers** (`src/Scaling.cpp`, Dan 2026-12-19): only for the registers the
+  firmware itself turns into units (SOC, cell V/T, inverter temp, TOU %, dispatch SOC) - never a general
+  register map.  Presets SMILE-B3 and SMILE 5 (SMILE 5 battery ones assumed: no batteries on the tested
+  unit); Other starts from the previous model and is per-register.  Users reporting "reads wrong" ->
+  add/adjust a preset.
 - **AlphaBus** (`src/AlphaBus.cpp`) is the only way to the inverter: panel and every TCP client
   share a register cache (REGISTER_CACHE_SECONDS = 10, matching AlphaESS's own 10s refresh).
   Writes always go through and drop the written registers from the cache.

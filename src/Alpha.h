@@ -44,5 +44,5 @@ namespace alpha
 	// "0", but its own register table says "Offset: 32000", and the inverter resets the block to
 	// 32000 itself when a dispatch ends.  A SMILE-B3 ignores the value either way (tested 2026-12-16).
 	constexpr uint32_t DISPATCH_REACTIVE_NEUTRAL = 32000;
-	constexpr double DISPATCH_SOC_PER_BIT = 0.4;			// Measured ~0.392 on a SMILE-B3
+	// Dispatch SOC 0x0886 is 0.4%/bit (measured ~0.392 on a SMILE-B3): the multiplier is in Scaling.cpp.
 }

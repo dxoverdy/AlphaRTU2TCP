@@ -33,6 +33,7 @@ there, then written back as one block and read back to prove they stuck.
 #include "Log.h"
 #include "ModbusTcp.h"
 #include "Net.h"
+#include "Scaling.h"
 #include "Settings.h"
 #include "Timing.h"
 
@@ -710,7 +711,7 @@ namespace
 		drawRow(1, power < 0 ? "Charge" : power > 0 ? "Discharge" : "Power", value);
 		if (dispatchRegs[5] == alpha::DISPATCH_MODE_SOC_CONTROL)
 		{
-			snprintf(value, sizeof(value), "%.0f%%", dispatchRegs[6] * alpha::DISPATCH_SOC_PER_BIT);
+			snprintf(value, sizeof(value), "%.0f%%", dispatchRegs[6] * scaling::factor(scaling::DISPATCH_SOC));
 			drawRow(2, "Target SOC", value);
 		}
 		const uint32_t seconds = (static_cast<uint32_t>(dispatchRegs[7]) << 16) | dispatchRegs[8];
@@ -807,17 +808,22 @@ namespace
 		openEditor();
 	}
 
-	// Percent settings on a B3 are whole percent (the V1.23 list says 0.1%/bit - not on a B3).
+	// Percent settings: whole percent on a B3 and a SMILE 5 (the V1.23 list says 0.1%/bit) - see Scaling.cpp.
+	int32_t touPercent(uint8_t index)
+	{
+		return static_cast<int32_t>(tou[index] * scaling::factor(scaling::TOU_SOC) + 0.5f);
+	}
+
 	void touPercentValue(uint8_t index, char* out, size_t size)
 	{
 		if (!touLoaded) { snprintf(out, size, "-"); return; }
-		snprintf(out, size, "%u%%", tou[index]);
+		snprintf(out, size, "%ld%%", static_cast<long>(touPercent(index)));
 	}
 
 	uint8_t touPercentIndex = 0;
 	void touPercentEdited()
 	{
-		tou[touPercentIndex] = editor.fields[0].value;
+		tou[touPercentIndex] = static_cast<uint16_t>(editor.fields[0].value / scaling::factor(scaling::TOU_SOC) + 0.5f);
 		touChanged = true;
 		pop();
 	}
@@ -827,7 +833,7 @@ namespace
 		if (!touLoaded) return;
 		touPercentIndex = index;
 		newEditor(index == TOU_CHARGE_CUT ? "Charge stop SOC" : "Backup reserve", touPercentEdited, "SET keep  BACK cancel");
-		addField(index == TOU_CHARGE_CUT ? "Stop at" : "Keep", FieldKind::percent, tou[index], index == TOU_CHARGE_CUT ? 10 : 0, 100);
+		addField(index == TOU_CHARGE_CUT ? "Stop at" : "Keep", FieldKind::percent, touPercent(index), index == TOU_CHARGE_CUT ? 10 : 0, 100);
 		openEditor();
 	}
 
@@ -947,10 +953,11 @@ namespace
 		showBusy("Faults", "Reading inverter");
 		faultCount = 0;
 		faultsLoaded = false;
-		uint16_t sys[2], inv[8], batWF[4], bat[2], work[1], cells[12];
+		uint16_t sys[2], inv[8], batWF[4], bat[2], work[1], cells[12], invTemp[1];
 		if (!inverter::online() || bus::read(0x08D4, 2, sys, false) != ModbusResult::ok || bus::read(0x0436, 8, inv, false) != ModbusResult::ok ||
 			bus::read(0x011C, 4, batWF, false) != ModbusResult::ok || bus::read(0x0103, 2, bat, false) != ModbusResult::ok ||
-			bus::read(0x0440, 1, work, false) != ModbusResult::ok || bus::read(0x0105, 12, cells, false) != ModbusResult::ok)
+			bus::read(0x0440, 1, work, false) != ModbusResult::ok || bus::read(0x0105, 12, cells, false) != ModbusResult::ok ||
+			bus::read(0x0435, 1, invTemp, false) != ModbusResult::ok)
 		{
 			addFaultLine("Can't read inverter");
 			discardKeys();
@@ -988,10 +995,13 @@ namespace
 		addFaultLine("Battery: %s", alphatext::batteryStatus(bat[0]));
 		addFaultLine("Relay: %s", alphatext::batteryRelayStatus(bat[1]));
 		// 0x0105.. : min-cell pack, cell, volts; max-cell pack, cell, volts; then temperatures
-		addFaultLine("Cell min %.2fV p%u c%u", cells[2] / 100.0, cells[0], cells[1]);
-		addFaultLine("Cell max %.2fV p%u c%u", cells[5] / 100.0, cells[3], cells[4]);
-		addFaultLine("Temp min %.1fC p%u c%u", static_cast<int16_t>(cells[8]) / 10.0, cells[6], cells[7]);
-		addFaultLine("Temp max %.1fC p%u c%u", static_cast<int16_t>(cells[11]) / 10.0, cells[9], cells[10]);
+		// Multipliers per inverter model: Scaling.cpp (AlphaRTU2TCP -> Model).
+		const float cellV = scaling::factor(scaling::CELL_VOLTS), cellT = scaling::factor(scaling::CELL_TEMP);
+		addFaultLine("Inverter temp %.1fC", static_cast<int16_t>(invTemp[0]) * scaling::factor(scaling::INVERTER_TEMP));
+		addFaultLine("Cell min %.2fV p%u c%u", cells[2] * cellV, cells[0], cells[1]);
+		addFaultLine("Cell max %.2fV p%u c%u", cells[5] * cellV, cells[3], cells[4]);
+		addFaultLine("Temp min %.1fC p%u c%u", static_cast<int16_t>(cells[8]) * cellT, cells[6], cells[7]);
+		addFaultLine("Temp max %.1fC p%u c%u", static_cast<int16_t>(cells[11]) * cellT, cells[9], cells[10]);
 		addFaultLine("-- Raw (hex) --");
 		addFaultLine("Sys %08lX", static_cast<unsigned long>(u32(&sys[0])));
 		addFaultLine("InvF %08lX %08lX", static_cast<unsigned long>(u32(&inv[4])), static_cast<unsigned long>(u32(&inv[6])));
@@ -1159,6 +1169,55 @@ namespace
 		const int current = timezones::find(settings::get().timeZone);
 		newEditor("Time zone", clockZoneEdited);
 		addField("", FieldKind::choice, current < 0 ? 0 : current, 0, static_cast<int32_t>(count) - 1, 1, true, ':', zoneNames);
+		openEditor();
+	}
+
+	// Inverter model: picks the multipliers for the few registers the panel turns into units.
+	const char* const MODEL_NAMES[] = { "SMILE-B3", "SMILE 5", "Other" };
+
+	void modelValue(uint8_t, char* out, size_t size)
+	{
+		snprintf(out, size, "%s", scaling::modelName(settings::get().inverterModel));
+	}
+
+	void modelEdited()
+	{
+		scaling::selectModel(static_cast<uint8_t>(editor.fields[0].value));
+		settings::save();
+		pop();
+	}
+
+	void openModel(uint8_t)
+	{
+		newEditor("Inverter model", modelEdited);
+		addField("Model", FieldKind::choice, settings::get().inverterModel, 0, scaling::MODEL_COUNT - 1, 1, true, ':', MODEL_NAMES);
+		openEditor();
+	}
+
+	void scaleValue(uint8_t reg, char* out, size_t size)
+	{
+		snprintf(out, size, "%s", scaling::FACTOR_TEXTS[scaling::factorIndex(reg)]);
+	}
+
+	uint8_t scaleReg = 0;
+	void scaleEdited()
+	{
+		const uint8_t index = static_cast<uint8_t>(editor.fields[0].value);
+		if (index != scaling::factorIndex(scaleReg))
+		{
+			scaling::setFactor(scaleReg, index);		// Switches to Other, keeping the rest
+			settings::save();
+		}
+		pop();
+	}
+
+	void openScale(uint8_t reg)
+	{
+		scaleReg = reg;
+		const scaling::RegInfo& r = scaling::info(reg);
+		newEditor(r.label, scaleEdited);
+		addField(r.addresses, FieldKind::choice, scaling::factorIndex(reg), 0, scaling::FACTOR_COUNT - 1, 1, false, ':', scaling::FACTOR_TEXTS);
+		editor.footer = settings::get().inverterModel == scaling::MODEL_OTHER ? "SET save  BACK cancel" : "SET save (-> Other)";
 		openEditor();
 	}
 
@@ -1755,6 +1814,8 @@ namespace
 	const Menu CLOCK_MENU = { "Clock", CLOCK_ITEMS, sizeof(CLOCK_ITEMS) / sizeof(CLOCK_ITEMS[0]), nullptr, nullptr };
 
 	const Item DEVICE_ITEMS[] = {
+		{ "Model", openModel, 0, modelValue },
+		{ "Multipliers", openSub, 10, nullptr },
 		{ "Charge power", openSetting, SET_CHARGE_W, settingValue },
 		{ "Charge time", openSetting, SET_CHARGE_TIME, settingValue },
 		{ "Charge to SOC", openSetting, SET_CHARGE_SOC, settingValue },
@@ -1809,10 +1870,21 @@ namespace
 	};
 	const Menu CONN_MENU = { "Connections", CONN_ITEMS, sizeof(CONN_ITEMS) / sizeof(CONN_ITEMS[0]), nullptr, nullptr };
 
+	const Item SCALE_ITEMS[] = {
+		{ "Battery SOC", openScale, scaling::BATTERY_SOC, scaleValue },
+		{ "Cell volts", openScale, scaling::CELL_VOLTS, scaleValue },
+		{ "Cell temp", openScale, scaling::CELL_TEMP, scaleValue },
+		{ "Inverter temp", openScale, scaling::INVERTER_TEMP, scaleValue },
+		{ "Reserve/stop", openScale, scaling::TOU_SOC, scaleValue },
+		{ "Dispatch SOC", openScale, scaling::DISPATCH_SOC, scaleValue },
+	};
+	const Menu SCALE_MENU = { "Multipliers", SCALE_ITEMS, sizeof(SCALE_ITEMS) / sizeof(SCALE_ITEMS[0]), nullptr, nullptr };
+
 	void openSub(uint8_t which)
 	{
 		static const Menu* const SUBS[] = { &DISPATCH_MENU, &TOU_MENU, &CLOCK_MENU, &DEVICE_MENU, &OTHER_MODES_MENU,
-											&SYSTEM_MENU, &ADVANCED_MENU, &NETWORK_MENU, &GRID_MENU, &CONN_MENU };
+											&SYSTEM_MENU, &ADVANCED_MENU, &NETWORK_MENU, &GRID_MENU, &CONN_MENU,
+											&SCALE_MENU };
 		openMenu(SUBS[which]);
 	}
 

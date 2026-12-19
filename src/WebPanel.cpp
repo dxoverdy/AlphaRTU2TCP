@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "ModbusTcp.h"
 #include "Settings.h"
+#include "Scaling.h"
 #include "TimeZones.h"
 #include "Timing.h"
 
@@ -198,11 +199,20 @@ poll();setInterval(poll,400);
 		snprintf(json, size,
 				 "{\"ethernet\":%s,\"cloud\":%s,\"modbusTcpMode\":\"%s\",\"modbusTcpWrites\":%s,\"clockSyncHours\":%u,\"timeZone\":\"%s\","
 				 "\"screenTimeoutSeconds\":%u,\"chargeWatts\":%u,\"chargeMinutes\":%u,\"chargeSoc\":%u,\"dischargeWatts\":%u,"
-				 "\"dischargeMinutes\":%u,\"dischargeSoc\":%u,\"modeWatts\":%u,\"modeMinutes\":%u,\"restartNeeded\":%s}",
+				 "\"dischargeMinutes\":%u,\"dischargeSoc\":%u,\"modeWatts\":%u,\"modeMinutes\":%u,\"restartNeeded\":%s,"
+				 "\"inverterModel\":\"%s\",\"multipliers\":{",
 				 s.ethernet ? "true" : "false", s.cloud ? "true" : "false", MTCP_NAMES[s.modbusTcpMode < 4 ? s.modbusTcpMode : 0],
 				 s.modbusTcpWrites ? "true" : "false", s.clockSyncHours, s.timeZone, s.screenTimeoutSeconds, s.chargeWatts, s.chargeMinutes,
 				 s.chargeSoc, s.dischargeWatts, s.dischargeMinutes, s.dischargeSoc, s.modeWatts, s.modeMinutes,
-				 restartNeeded ? "true" : "false");
+				 restartNeeded ? "true" : "false", scaling::modelKey(s.inverterModel));
+		// Multipliers in use: the model's presets, or the Other settings
+		for (uint8_t r = 0; r < scaling::REG_COUNT; r++)
+		{
+			const size_t used = strlen(json);
+			snprintf(json + used, size - used, "%s\"%s\":%g", r ? "," : "", scaling::info(r).apiName, scaling::factor(r));
+		}
+		const size_t used = strlen(json);
+		snprintf(json + used, size - used, "}}");
 	}
 
 	bool argBool(const String& v)
@@ -213,7 +223,7 @@ poll();setInterval(poll,400);
 	void handleSettings()
 	{
 		if (!authorised()) return;
-		char json[600];
+		char json[900];
 		if (server.method() != HTTP_POST)
 		{
 			settingsJson(json, sizeof(json), false);
@@ -266,6 +276,33 @@ poll();setInterval(poll,400);
 		num("dischargeSoc", s.dischargeSoc);
 		num("modeWatts", s.modeWatts);
 		num("modeMinutes", s.modeMinutes);
+		if (server.hasArg("inverterModel"))
+		{
+			const String m = server.arg("inverterModel");
+			uint8_t model = scaling::MODEL_COUNT;
+			for (uint8_t i = 0; i < scaling::MODEL_COUNT; i++) if (m.equalsIgnoreCase(scaling::modelKey(i))) model = i;
+			if (model == scaling::MODEL_COUNT)
+			{
+				sendJson("{\"ok\":false,\"error\":\"inverterModel: smile-b3, smile5 or other\"}", 400);
+				return;
+			}
+			scaling::selectModel(model);
+			changed += "inverterModel ";
+		}
+		// A multiplier: scale.<name>=0.1 (switches to Other, starting from the current model's values)
+		for (uint8_t r = 0; r < scaling::REG_COUNT; r++)
+		{
+			const String arg = String("scale.") + scaling::info(r).apiName;
+			if (!server.hasArg(arg)) continue;
+			const int8_t index = scaling::factorIndexOf(server.arg(arg).toFloat());
+			if (index < 0)
+			{
+				sendJson("{\"ok\":false,\"error\":\"multiplier must be 0.001, 0.01, 0.1, 0.4, 1 or 10\"}", 400);
+				return;
+			}
+			if (static_cast<uint8_t>(index) != scaling::factorIndex(r)) scaling::setFactor(r, static_cast<uint8_t>(index));
+			changed += arg + " ";
+		}
 		settings::save();		// Validates (clamps) as well
 		if (zoneChanged) clocksync::applyTimeZone();
 		LOGF("Web: settings changed: %s", changed.length() ? changed.c_str() : "(nothing)");
