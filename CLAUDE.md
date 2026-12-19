@@ -8,8 +8,8 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - **Bench-tested on a 38-pin DevKitC-style board** (USB power): OLED, all 7 keys (SET/BACK on
   GPIO12/15 with internal pull-ups), WiFi + OTA, W5500 and the Ethernet bridge end to end - a Mac
   on the W5500 got 192.168.50.2 by DHCP and reached the internet through NAT (ping, HTTPS, DNS).
-- **Not yet tested:** RS485 to the inverter, the inverter's own cloud connection through the bridge,
-  DB9 power via the buck, native Modbus TCP detection/forwarding.
+- **Since tested at the inverter:** RS485, the cloud through the bridge, DB9 power via the buck.
+  Not yet: a real native-Modbus-TCP inverter.
 - Bug found on the bench: NAT was enabled before the Ethernet interface was up and always failed;
   now enabled from `bridge::loop()` (`Bridge: NAT on`).
 - One of Dan's 38-pin boards has a faulty 3.3V supply: it brownout-resets as soon as WiFi starts,
@@ -19,14 +19,11 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - Remote log: `nc AlphaRTU2TCP.local 23` (src/NetLog.cpp) - history first, then live.  Keep nc's
   input open (an interactive terminal is fine): Arduino's `connected()` treats a half-closed socket
   as gone, so `nc ... < /dev/null` only gets the banner.
-- **At the inverter (2026-12-16): the EMS power-cycles the DB9 dongle port** - about 75s on, 5-8s
-  off (measured: pin 9 drops to 0V), logged as `reset reason: power on` with 0 brownouts / 0 crashes.
-  Not load (W5500 unplugged, HA polling stopped - still cycles), not heat (buck cold).  Cause: the
-  EMS polls the dongle over RS-232 on DB9 pins 2/3 (115200, `AT+WIFI_STATE?` / `AT+C0_LINK?` /
-  `AT+STA_EIRP?`, see Dan's private AlphaDongle repo) and resets a dongle that never answers -
-  possibly only while the inverter has no network at all.  Dan's call: **no AT emulation** (size);
-  first see whether a working LAN link (crossover adapter) stops the cycling.  Fallback if not:
-  MAX3232 + answer the polls (RX GPIO34, TX GPIO13 with the W5500 reset dropped).
+- **DB9 power cycling: CLOSED 2026-12-19 as a one-off fault state** (Dan's call).  Night 1 (2026-12-16)
+  the EMS cut the DB9 for 5-8s every ~75s until the inverter got online.  Never reproduced: bridge off
+  3h20m+, a recreation of night 1's moment, and the original dongle refitted then swapped out again
+  (3h32m+) - no cuts.  No AT emulation.  Full write-up and the (unbuilt) hold-up capacitor design:
+  docs/issues-encountered.md (diagram docs/holdup.svg).
 - Starts are counted in flash by cause (`Start #N since first flash: ...`) and repeated in the
   15-minute `Up ...` log line.
 - Home Assistant (Pi 192.168.1.125, HA 2026.11, Docker): package `packages/alphartu2tcp.yaml`
@@ -38,8 +35,7 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   restart.  125-register reads work.  Time-period minute registers found (0x085A-0x0861).
   Load test: 4 clients, ~175 req/s for 60s, all correct (MODBUS_TCP_MAX_CLIENTS raised 2 -> 4).
 - **2026-12-18: "LAN but no internet" (Inverter cloud off) silences the B3's RS485** after ~7 min
-  (recovered when the cloud returned).  Bridge off = no LAN = RS485 fine but DB9 power cycles.
-  So offline builds: no W5500 / bridge off + USB or 5V power.  Cloud-off stays, behind a warning.
+  (recovered when the cloud returned).  So offline builds: no W5500 / bridge off.  Cloud-off stays, behind a warning.
 - **Inverter's own Modbus TCP is RELAYED by the bus** (AlphaBus: RS485 or TCP to 192.168.50.x:502),
   not NAT port-forwarded - works with the cloud off; panel/dispatch/clock go the same way.  Tested
   against a stand-in server only (no real native-TCP inverter yet).
@@ -56,15 +52,12 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   POSIX rules checked against the IANA database 2026-2029); Dan's box is on Europe/London.  The
   Economy 7 periods are NOT shifted automatically - Dan's call, he moves them twice a year.
   First real test: the clocks going forward on 2027-03-28 (watch the log for `daylight saving started`).
-- **2026-12-19 DB9 retest: no cycling** with the bridge off for 3h20m+ (night 1 began 2h24m after the
-  network went), nor after recreating night 1's 22:47 moment (3kW grid charge + OTA restart).  Night 1
-  the dongle had just come out; now the cloud shows Network Type Ethernet.  Leading theory: the EMS only
-  revives a dongle it still thinks is its network.  Next: Dan puts the original dongle back, then swaps.
 - **2026-12-19 solar tests done** (survey, "The same modes with solar"): mode 1's power is the charge
   limit (0 = no charging); 3 and 5 limit both ways; 6 = full-rate charge, solar first; 19 exports all
   spare solar.  House load went negative/huge because readers mixed cache ages: AlphaBus now refreshes
   the power registers as one set (POWER_SET), and HA's load template is clamped at 0.
-- Next: the hold-up capacitor build.
+- `smile5/` is a separate working area for Dan's dad's SMILE5 (bare unit, no batteries) - not part of
+  the firmware or its docs.
 
 ## Where it came from
 Split out of Alpha2MQTT (github.com/dxoverdy/Alpha2MQTT) in Dec 2026.  Alpha2MQTT stays the MQTT

@@ -4,7 +4,7 @@ make_pinouts.py - draws the wiring diagrams in this folder from the pin lists be
 
     python3 docs/make_pinouts.py
 
-Writes pinout-30pin.svg, pinout-38pin.svg, w5500.svg, power.svg, wiring-30pin.svg and
+Writes pinout-30pin.svg, pinout-38pin.svg, w5500.svg, power.svg, holdup.svg, wiring-30pin.svg and
 wiring-38pin.svg next to this script.
 If you change include/pins.h, change the lists here to match and run it again.
 Plain SVG on a white background, so it reads the same in GitHub's light and dark themes.
@@ -370,11 +370,13 @@ def supercap_v(x, ytop, ybot):
 
 # ------------------------------------------------------------------ power.svg
 
+def box(x, y, w, h, t, sub):
+    return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="none" stroke="#111" stroke-width="2"/>\n'
+            + text(x + w / 2, y - 10, t, 14, anchor="middle", weight="700")
+            + (text(x + w / 2, y + h + 22, sub, 12, MUTE, "middle") if sub else ""))
+
+
 def power():
-    def box(x, y, w, h, t, sub):
-        return (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="none" stroke="#111" stroke-width="2"/>\n'
-                + text(x + w / 2, y - 10, t, 14, anchor="middle", weight="700")
-                + (text(x + w / 2, y + h + 22, sub, 12, MUTE, "middle") if sub else ""))
 
     # --- 1: the normal power path
     b = text(20, 34, "Power from the inverter", 20, weight="700")
@@ -402,12 +404,39 @@ def power():
     for cx in (770, 820):
         b += f'<circle cx="{cx}" cy="136" r="4" fill="{COL["pwr"]}"/><circle cx="{cx}" cy="184" r="4" fill="{COL["gnd"]}"/>\n'
 
-    # --- 2: optional hold-up supercapacitor
-    y0 = 300
-    b += f'<line x1="20" y1="{y0 - 20}" x2="1080" y2="{y0 - 20}" stroke="#d0d4da" stroke-width="1"/>\n'
-    b += text(20, y0 + 14, "Optional: ride through the inverter switching the DB9 off", 17, weight="700")
+    # --- 3: USB or a 5V supply instead
+    y1 = 300
+    b += f'<line x1="20" y1="{y1 - 20}" x2="1080" y2="{y1 - 20}" stroke="#d0d4da" stroke-width="1"/>\n'
+    b += text(20, y1 + 14, "Alternative: power from USB or a 5V supply", 17, weight="700")
+    b += box(20, y1 + 60, 210, 50, "USB charger or computer", "")
+    b += box(20, y1 + 160, 210, 74, "5V supply, at least 1A", "")
+    b += text(40, y1 + 190, "+5V", 13) + text(40, y1 + 222, "GND", 13)
+    b += box(480, y1 + 50, 230, 194, "ESP32 board", "")
+    b += f'<rect x="480" y="{y1 + 70}" width="44" height="30" rx="3" fill="{SHIELD}"/>\n'
+    b += text(502, y1 + 89, "USB", 11, "#2a2e35", "middle", "700")
+    b += text(694, y1 + 190, "5V / VIN pin", 13, anchor="end") + text(694, y1 + 222, "GND pin", 13, anchor="end")
+    b += text(540, y1 + 120, "its own regulator", 12, MUTE) + text(540, y1 + 136, "→ 3V3 pin → modules", 12, MUTE)
+    b += f'<path d="M230 {y1 + 85}H480" stroke="#555" stroke-width="5" fill="none"/>\n'
+    b += text(355, y1 + 76, "USB cable", 12, MUTE, "middle")
+    b += wire(230, y1 + 186, 480, y1 + 186, "pwr") + wire(230, y1 + 218, 480, y1 + 218, "gnd")
+    b += text(355, y1 + 140, "or", 14, MUTE, "middle", "700")
+    note = ("Then leave the DB9 power unconnected (no buck, no fuse).  The board's regulator supplies the "
+            "modules from its 3V3 pin: about 0.5W of heat with the W5500.  USB or 5V, never both, and never "
+            "together with the DB9.")
+    b += lines(750, y1 + 70, wrap(note, 44), 13, MUTE)
+    h = y1 + 270
+    (OUT / "power.svg").write_text(svg(1100, h, b, "Power: DB9 pin 9 through a 1A slow-blow fuse to a 3.3V buck "
+                                       "converter feeding the ESP32 3V3 pin; or USB / a 5V supply instead"))
+
+
+# ------------------------------------------------------------------ holdup.svg
+
+def holdup():
+    y0 = 20
+    b = ""
+    b += text(20, y0 + 14, "Hold-up supercapacitor: ride through the inverter switching the DB9 off", 17, weight="700")
     b += text(20, y0 + 36, "Only needed without a LAN / cloud connection.  It goes between the fuse and the buck's IN+; "
-                           "everything else stays as above.", 13, MUTE)
+                           "everything else stays as in power.svg.", 13, MUTE)
     top, gnd = y0 + 110, y0 + 330                       # the +5.9V run and the ground run
     b += box(20, top - 30, 120, gnd - top + 60, "Inverter DB9", "")
     b += text(40, top + 4, "pin 9", 13) + text(40, gnd + 4, "pin 5", 13)
@@ -415,7 +444,7 @@ def power():
     b += text(780, top + 4, "IN+", 13) + text(780, gnd + 4, "IN-", 13)
     b += text(870, top + 4, "OUT+", 13, anchor="end") + text(870, gnd + 4, "OUT-", 13, anchor="end")
     b += text(825, (top + gnd) / 2 + 4, "→ ESP32 3V3", 12, MUTE, "middle")
-    b += text(825, (top + gnd) / 2 + 20, "as above", 12, MUTE, "middle")
+    b += text(825, (top + gnd) / 2 + 20, "as in power.svg", 12, MUTE, "middle")
     node = 560
     s = Sheet()
     s.wire([(140, top), (190, top)], "pwr")
@@ -457,30 +486,9 @@ def power():
             "The buck must work down to 4.5V in.")
     b += lines(20, gnd + 84, wrap(note, 150), 13, MUTE)
 
-    # --- 3: USB or a 5V supply instead
-    y1 = gnd + 140
-    b += f'<line x1="20" y1="{y1 - 20}" x2="1080" y2="{y1 - 20}" stroke="#d0d4da" stroke-width="1"/>\n'
-    b += text(20, y1 + 14, "Alternative: power from USB or a 5V supply", 17, weight="700")
-    b += box(20, y1 + 60, 210, 50, "USB charger or computer", "")
-    b += box(20, y1 + 160, 210, 74, "5V supply, at least 1A", "")
-    b += text(40, y1 + 190, "+5V", 13) + text(40, y1 + 222, "GND", 13)
-    b += box(480, y1 + 50, 230, 194, "ESP32 board", "")
-    b += f'<rect x="480" y="{y1 + 70}" width="44" height="30" rx="3" fill="{SHIELD}"/>\n'
-    b += text(502, y1 + 89, "USB", 11, "#2a2e35", "middle", "700")
-    b += text(694, y1 + 190, "5V / VIN pin", 13, anchor="end") + text(694, y1 + 222, "GND pin", 13, anchor="end")
-    b += text(540, y1 + 120, "its own regulator", 12, MUTE) + text(540, y1 + 136, "→ 3V3 pin → modules", 12, MUTE)
-    b += f'<path d="M230 {y1 + 85}H480" stroke="#555" stroke-width="5" fill="none"/>\n'
-    b += text(355, y1 + 76, "USB cable", 12, MUTE, "middle")
-    b += wire(230, y1 + 186, 480, y1 + 186, "pwr") + wire(230, y1 + 218, 480, y1 + 218, "gnd")
-    b += text(355, y1 + 140, "or", 14, MUTE, "middle", "700")
-    note = ("Then leave the DB9 power unconnected (no buck, no fuse).  The board's regulator supplies the "
-            "modules from its 3V3 pin: about 0.5W of heat with the W5500.  USB or 5V, never both, and never "
-            "together with the DB9.")
-    b += lines(750, y1 + 70, wrap(note, 44), 13, MUTE)
-    h = y1 + 270
-    (OUT / "power.svg").write_text(svg(1100, h, b, "Power: DB9 pin 9 through a 1A slow-blow fuse to a 3.3V buck "
-                                       "converter feeding the ESP32 3V3 pin; an optional supercapacitor hold-up "
-                                       "before the buck; or USB / a 5V supply instead"))
+    h = gnd + 130
+    (OUT / "holdup.svg").write_text(svg(1100, h, b, "Hold-up: two Schottky diodes from the fuse, a 22 ohm charge "
+                                        "resistor with a bypass diode, and a 1.5F supercapacitor at the buck's input"))
 
 
 # ------------------------------------------------------------------ wiring-30pin.svg / wiring-38pin.svg
@@ -791,6 +799,7 @@ board("ESP32 DevKit V1, 30-pin", DEVKIT_30_LEFT, DEVKIT_30_RIGHT, "pinout-30pin.
 board("ESP32 DevKitC style, 38-pin", DEVKIT_38_LEFT, DEVKIT_38_RIGHT, "pinout-38pin.svg")
 w5500()
 power()
+holdup()
 wiring("ESP32 DevKit V1, 30-pin", DEVKIT_30_LEFT, DEVKIT_30_RIGHT, "wiring-30pin.svg")
 wiring("ESP32 DevKitC style, 38-pin", DEVKIT_38_LEFT, DEVKIT_38_RIGHT, "wiring-38pin.svg")
 print("Wrote", ", ".join(p.name for p in sorted(OUT.glob("*.svg"))))

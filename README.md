@@ -26,8 +26,8 @@ Developed and tested on a **Storion SMILE-B3** (no Modbus TCP of its own).  Othe
 
 | You want | Build | Power |
 |---|---|---|
-| **Local Modbus TCP and the AlphaESS cloud** | ESP32 + RS485 + W5500 (+ crossover) | From the DB9 - simplest.  With the inverter online, it leaves the DB9 power alone. |
-| **Local Modbus TCP, no cloud at all** | ESP32 + RS485 - no W5500, or *Connections → Ethernet bridge* off | **USB or a 5V supply** (or the hold-up capacitor) to be safe: with no network the inverter may switch the DB9 off every ~75 seconds, as it did before it had ever been online through AlphaRTU2TCP - see [Power](#power).  This is how Alpha2MQTT users run: dongle out, RS485 only. |
+| **Local Modbus TCP and the AlphaESS cloud** | ESP32 + RS485 + W5500 (+ crossover) | From the DB9 - simplest. |
+| **Local Modbus TCP, no cloud at all** | ESP32 + RS485 - no W5500, or *Connections → Ethernet bridge* off | From the DB9.  Get the inverter online through the bridge once first if you can, and avoid "LAN but no internet" - see [Power](#power).  This is how Alpha2MQTT users run: dongle out, RS485 only. |
 | **Your inverter already has Modbus TCP** | ESP32 + RS485 + W5500 | AlphaRTU2TCP finds it and relays to it (*Connections → Modbus TCP → Auto*) - with or without the cloud - and still gives you the panel. |
 
 Add the OLED and navigation buttons to any of them for the front panel.
@@ -46,7 +46,6 @@ Add the OLED and navigation buttons to any of them for the front panel.
 | **1000µF 10V electrolytic + 100nF ceramic** | Across 3.3V and GND at the ESP32 (470µF also works) |
 | **Inline fuse holder + 1A slow-blow fuse** | In the DB9 +5.9V wire |
 | **DB9 male** solder connector + shell, 2-core cable | Power from the inverter |
-| Hold-up parts (optional) | 2 × **low-ESR cylindrical** supercapacitors, 3-10F (3.0V cells; or 2.7V cells with one more diode) + 2 × 1kΩ, 3-4 × 1N5819 Schottky diodes, 22Ω 1W resistor - see [Power](#power) |
 
 # Power
 There are three ways to power AlphaRTU2TCP.  **Use one at a time - never the DB9 and USB together.**
@@ -57,7 +56,7 @@ There are three ways to power AlphaRTU2TCP.  **Use one at a time - never the DB9
 | **USB** | The ESP32's USB socket | A 5V phone charger, ≥1A | The board's regulator makes 3.3V for everything (about 0.5W of heat with the W5500 - warm, not hot) |
 | **A 5V supply** | ESP32 **5V / VIN** pin | 5V ±5%, ≥1A | As USB.  Don't feed the 3V3 pin from the buck at the same time |
 
-![Power options: DB9 through fuse and buck, the optional hold-up supercapacitor, or USB / 5V](docs/power.svg)
+![Power options: DB9 through fuse and buck, or USB / 5V](docs/power.svg)
 
 **DB9 power - the details**
 - The inverter's female DB9, looking straight at it: **pin 5** (top left) ground, **pin 9** (bottom left) about **+5.9V** while the inverter is on (measured: ~345mA with only 0.1-0.2V sag).  Leave every other pin alone - they carry the inverter's RS-232 link to its dongle (±5.7V; never connect them to the ESP32).
@@ -66,32 +65,9 @@ There are three ways to power AlphaRTU2TCP.  **Use one at a time - never the DB9
 - **Wire the ESP32's power directly**: the buck's 3.3V and GND straight to the ESP32's own 3V3 and GND pins with short, thick wires (soldered in the finished box), and feed the modules from there.  Through breadboard rails and jumpers the ESP32 lost 0.5V and kept resetting as WiFi started.
 - **Fit the fuse.**  It protects the inverter's supply and the 5.9V wiring if something before the buck shorts (the buck protects everything after it).  A 1A slow-blow rides out the switch-on surge and WiFi's current bursts, which can blow a 500mA fast fuse.  Bench testing without one?  Measure DB9 pins 9 to 5 with a meter first: not near 0Ω.
 
-**The inverter may switch the DB9 off when it has no network - at least straight after the Wi-Fi dongle comes out**
-
-The EMS polls its Wi-Fi dongle over RS-232 on the same DB9 (`AT+WIFI_STATE?` and friends, 115200 baud).  AlphaRTU2TCP doesn't answer those polls.  On the first evening, with the dongle just removed and the inverter not yet online through AlphaRTU2TCP, the EMS treated it as a hung dongle and **switched the DB9's power off for a few seconds, about every 75 seconds** - all night, until the inverter got online.  AlphaRTU2TCP restarts each time (logged as `reset reason: power on`).
-
-**It hasn't happened since.**  Once the inverter had been online through AlphaRTU2TCP's bridge (the AlphaESS cloud then shows its *Network Type* as *Ethernet*), the same SMILE-B3 ran **3½ hours+ with no network at all** on DB9 power without a single cut (2026-12-19) - including a deliberate attempt to recreate the first evening's moment (a 3kW grid charge with AlphaRTU2TCP restarting for an update, which is what was happening when the cycling began).  The likely explanation is that the EMS only revives a dongle while it still believes the dongle is its network connection.  *Being tested: with the original dongle put back and then swapped out again.*
-
-**So after swapping out the dongle, get the inverter online through the bridge straight away** (crossover adapter, cloud on), even if you later want no cloud.  On a SMILE-B3:
-- **With the inverter's LAN connected through AlphaRTU2TCP's bridge and the cloud reachable, the cycling stopped** - it ran 11½ hours non-stop, overnight, on DB9 power.
-- **Don't try to fool it with "LAN but no internet"** (*Inverter cloud* off): the DB9 stayed on, but about 7 minutes after losing the internet the SMILE-B3 **stopped answering RS485** altogether - Modbus, the panel and Home Assistant all went dark - until the cloud came back.  So a no-cloud build should have **no inverter network at all** (no W5500, or the bridge off).
-
-| Ethernet bridge | Inverter cloud | What the inverter sees | Result on a SMILE-B3 |
-|---|---|---|---|
-| on | on | online | Everything works on DB9 power |
-| on | off | a network that leads nowhere | RS485 goes silent after ~7 minutes - avoid |
-| off (or no W5500) | - | no network | RS485 fine; DB9 power cycled on the first evening, steady since the inverter has been online once (above) |
-
-So for a build **without the cloud**, get the inverter online once first; to be safe against the cycling, also choose one of:
-1. **USB or a 5V supply** (above) - simplest.
-2. **A hold-up supercapacitor** at the buck's input, to carry the box through each power cut:
-   - The cut lasts roughly 3-6 seconds (the network log shows 5-8 seconds offline, about 2 of which is the ESP32 starting again).  The box needs about 0.45W, so riding through 6 seconds takes about **2.7J**.
-   - **Recommended: two 3F, 3.0V low-ESR cylindrical supercapacitors in series (1.5F, rated 6.0V), with a 1kΩ resistor across each** to keep them sharing the voltage.  **Not coin-stack "memory backup" supercaps** - they are sold as "1.5F 5.5V" too, but their tens of ohms of internal resistance can't deliver the box's 100-150mA.  Look for ESR under 0.2Ω.  **2.7V cells (e.g. the popular 3.3F 2.7V) are fine with a third 1N5819 in series**, which keeps the pair at about 5.2-5.3V (~2.6V per cell) instead of sitting at their 5.4V limit.  Anything from 3F to 10F per cell works: bigger holds longer but takes longer to charge (a 10F pair ~9 minutes).
-   - Fed through **two 1N5819 Schottky diodes in series** (they stop the capacitor feeding back into the DB9 and keep it below its rating), charged through a **22Ω 1W resistor** (so it can't pull a big surge from the inverter's port) with a **third 1N5819 across the resistor** (so it discharges freely into the buck).  Between about 5.3V and the buck's 4.5V minimum it holds roughly 6J - 13 seconds at full load.  It takes a couple of minutes to charge after the box first powers up.
-   - **Check your buck converter works down to 4.5V in** (MP1584-based modules do).
-   - **An ordinary electrolytic is far too small.**  A 3300µF capacitor at the buck input holds about 0.013J between 5.3V and 4.5V - **around 30 milliseconds**.  (We already had 1000µF on the 3.3V rail and it reset every cycle.)  Electrolytics are right for smoothing millisecond dips, not for seconds.
-   - *Designed and calculated, not yet built and tested.*
-3. **Leave the cloud on.**  If you don't want AlphaESS to have your data, this isn't the option for you - but it is the one that keeps DB9 power steady.
+**The inverter and its network**
+- **After swapping out the dongle, get the inverter online through the bridge** (crossover adapter, cloud on), even if you later want no cloud.  On the very first evening, with the dongle just out, no network and a lot of restarts, the SMILE-B3 once switched the DB9 off for a few seconds about every 75 seconds until it got online.  Retests over the next days - no network for hours, the dongle put back and swapped out again - never brought it back, so it looks like a one-off fault state.  The full story, and a hold-up capacitor design in case you ever need one, are in [docs/issues-encountered.md](docs/issues-encountered.md).
+- **Don't try to fool it with "LAN but no internet"** (*Inverter cloud* off): about 7 minutes after losing the internet the SMILE-B3 **stopped answering RS485** altogether until the cloud came back.  So a no-cloud build should have **no inverter network at all** (no W5500, or the bridge off).
 
 # Wiring
 Both boards use the same GPIOs (`include/pins.h`); only where the pins sit differs.  Each drawing shows every module and every wire, seen from above with USB at the bottom.  Some clones order their pins differently - check against the printing on your board.
@@ -308,7 +284,7 @@ The RS485 side - the panel, the clock sync, and Modbus TCP over RS485 - doesn't 
 |---|---|---|---|
 | Online | Bridge on, cloud on, internet up | ✓ | steady |
 | A network that leads nowhere | Bridge on and *cloud off* - **or your internet is down** | ✗ silent ~7 minutes after the inverter resets its own link; back ~15s after its link next comes up with the internet available | steady |
-| No network | Bridge off / no W5500 | ✓ | cycled every ~75s on the first evening after the dongle came out; steady since the inverter has been online once (see [Power](#power)) |
+| No network | Bridge off / no W5500 | ✓ | ✓ (cycled once, on the first evening - see [Power](#power)) |
 
 **If your internet goes down** (broadband outage) while WiFi stays up, the inverter is in the middle row: after about 7 minutes a SMILE-B3 stops answering RS485, so Modbus TCP over RS485, Home Assistant and the panel's live readings stop until the internet is back - and then recover by themselves.  (The panel's menus, AlphaRTU2TCP's own WiFi and the inverter's normal operation are unaffected; the inverter keeps running its schedule.)  Ways to live with it:
 - **Accept it** for short outages: everything recovers on its own once the internet returns.
@@ -331,7 +307,7 @@ From the SMILE-B3 manual (V08, section 3) - also on the panel under *AlphaRTU2TC
 |---|---|
 | Screen blank | It sleeps after the timeout - press any key.  Otherwise SDA/SCL; the log says `OLED not found` |
 | Board won't start after wiring | Nothing may pull GPIO12 high (only the SET switch to COM belongs there); nothing on GPIO2 |
-| Restarts every ~75s, `reset reason: power on` | The inverter is cycling the DB9 power - it has no network and still expects its dongle.  Connect the LAN through the bridge with the cloud on (that stopped it), or power from USB / 5V - see [Power](#power) |
+| Restarts every ~75s, `reset reason: power on` | The inverter is cycling the DB9 power (seen once, on the first evening).  Connect the LAN through the bridge with the cloud on (that stopped it), or power from USB / 5V - see [docs/issues-encountered.md](docs/issues-encountered.md) |
 | Everything reads "unavailable"; log shows `RS485: inverter not answering` | The inverter has stopped answering RS485.  Seen on a SMILE-B3 with *Inverter cloud* off - turn it back on.  Otherwise A+/B− and the RJ45 pins |
 | Restarts as WiFi starts, `reset reason: brownout` | The 3.3V supply sags: short, thick wires from the buck straight to the ESP32; the capacitors at the ESP32.  A board that does it even on USB with nothing attached has a faulty regulator |
 | Inverter offline / NO-RSP | A+/B− (swap if unsure), the RJ45 pins, address 85 |
