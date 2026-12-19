@@ -269,6 +269,7 @@ namespace clocksync
 {
 	void begin() {}
 	void loop() {}
+	void applyTimeZone() {}
 	Reading read()
 	{
 		Reading r;

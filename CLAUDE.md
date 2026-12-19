@@ -51,6 +51,11 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   it too: `/api/status`, `/api/settings` (GET/POST, e.g. `ethernet=0` + `/api/restart` for tests
   instead of asking Dan to use the keys), `/api/key?k=` to walk the real menus, `/api/screen` to
   see the result.  Inverter settings stay behind the menus on purpose - no direct register API.
+- **Clock time zone** (2026-12-19): the AlphaESS cloud sets the inverter to UK local time (BST in
+  summer - Dan confirms), so the inverter keeps local time for a chosen zone (setting, `src/TimeZones.cpp`,
+  POSIX rules checked against the IANA database 2026-2029); Dan's box is on Europe/London.  The
+  Economy 7 periods are NOT shifted automatically - Dan's call, he moves them twice a year.
+  First real test: the clocks going forward on 2027-03-28 (watch the log for `daylight saving started`).
 - Next: solar tests (mode 19 cap, PV-only, optimise consumption), the hold-up capacitor build.
 
 ## Where it came from

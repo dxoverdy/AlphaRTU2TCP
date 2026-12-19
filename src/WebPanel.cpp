@@ -14,6 +14,7 @@
 #include "Log.h"
 #include "ModbusTcp.h"
 #include "Settings.h"
+#include "TimeZones.h"
 #include "Timing.h"
 
 #ifndef WEB_PASSWORD
@@ -195,11 +196,11 @@ poll();setInterval(poll,400);
 	{
 		const Settings& s = settings::get();
 		snprintf(json, size,
-				 "{\"ethernet\":%s,\"cloud\":%s,\"modbusTcpMode\":\"%s\",\"modbusTcpWrites\":%s,\"clockSyncHours\":%u,"
+				 "{\"ethernet\":%s,\"cloud\":%s,\"modbusTcpMode\":\"%s\",\"modbusTcpWrites\":%s,\"clockSyncHours\":%u,\"timeZone\":\"%s\","
 				 "\"screenTimeoutSeconds\":%u,\"chargeWatts\":%u,\"chargeMinutes\":%u,\"chargeSoc\":%u,\"dischargeWatts\":%u,"
 				 "\"dischargeMinutes\":%u,\"dischargeSoc\":%u,\"modeWatts\":%u,\"modeMinutes\":%u,\"restartNeeded\":%s}",
 				 s.ethernet ? "true" : "false", s.cloud ? "true" : "false", MTCP_NAMES[s.modbusTcpMode < 4 ? s.modbusTcpMode : 0],
-				 s.modbusTcpWrites ? "true" : "false", s.clockSyncHours, s.screenTimeoutSeconds, s.chargeWatts, s.chargeMinutes,
+				 s.modbusTcpWrites ? "true" : "false", s.clockSyncHours, s.timeZone, s.screenTimeoutSeconds, s.chargeWatts, s.chargeMinutes,
 				 s.chargeSoc, s.dischargeWatts, s.dischargeMinutes, s.dischargeSoc, s.modeWatts, s.modeMinutes,
 				 restartNeeded ? "true" : "false");
 	}
@@ -242,6 +243,20 @@ poll();setInterval(poll,400);
 			}
 		}
 		num("clockSyncHours", s.clockSyncHours);
+		bool zoneChanged = false;
+		if (server.hasArg("timeZone"))
+		{
+			const String z = server.arg("timeZone");
+			if (timezones::find(z.c_str()) < 0)
+			{
+				sendJson("{\"ok\":false,\"error\":\"unknown timeZone - see /api/timezones\"}", 400);
+				return;
+			}
+			zoneChanged = strcmp(z.c_str(), s.timeZone) != 0;
+			strncpy(s.timeZone, z.c_str(), sizeof(s.timeZone) - 1);
+			s.timeZone[sizeof(s.timeZone) - 1] = '\0';
+			changed += "timeZone ";
+		}
 		num("screenTimeoutSeconds", s.screenTimeoutSeconds);
 		num("chargeWatts", s.chargeWatts);
 		num("chargeMinutes", s.chargeMinutes);
@@ -252,9 +267,25 @@ poll();setInterval(poll,400);
 		num("modeWatts", s.modeWatts);
 		num("modeMinutes", s.modeMinutes);
 		settings::save();		// Validates (clamps) as well
+		if (zoneChanged) clocksync::applyTimeZone();
 		LOGF("Web: settings changed: %s", changed.length() ? changed.c_str() : "(nothing)");
 		settingsJson(json, sizeof(json), s.ethernet != ethernetBefore || s.modbusTcpMode != modeBefore);
 		sendJson(json);
+	}
+
+	void handleTimeZones()
+	{
+		if (!authorised()) return;
+		String json = "[";
+		for (size_t i = 0; i < timezones::count(); i++)
+		{
+			if (i) json += ',';
+			json += '"';
+			json += timezones::name(i);
+			json += '"';
+		}
+		json += ']';
+		sendJson(json.c_str());
 	}
 
 	void handleRestart()
@@ -282,6 +313,7 @@ namespace webpanel
 		server.on("/api/settings", HTTP_GET, handleSettings);
 		server.on("/api/settings", HTTP_POST, handleSettings);
 		server.on("/api/restart", HTTP_POST, handleRestart);
+		server.on("/api/timezones", HTTP_GET, handleTimeZones);
 		server.onNotFound([]() { server.send(404, "text/plain", "Not found"); });
 		server.begin();
 		started = true;

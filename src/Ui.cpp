@@ -22,7 +22,10 @@ there, then written back as one block and read back to prove they stuck.
 #include "AlphaBus.h"
 #include "AlphaText.h"
 #include "Buttons.h"
+#include <algorithm>
+
 #include "ClockSync.h"
+#include "TimeZones.h"
 #include "Dispatch.h"
 #include "Display.h"
 #include "EthBridge.h"
@@ -1124,6 +1127,39 @@ namespace
 		openEditor();
 	}
 
+	// Time zone: the whole list as one choice field.  The menu shows just the place ("London").
+	const char* zoneNames[96];
+
+	void clockZoneValue(uint8_t, char* out, size_t size)
+	{
+		const char* zone = settings::get().timeZone;
+		const char* slash = strrchr(zone, '/');
+		snprintf(out, size, "%s", slash ? slash + 1 : zone);
+	}
+
+	void clockZoneEdited()
+	{
+		Settings& s = settings::get();
+		strncpy(s.timeZone, zoneNames[editor.fields[0].value], sizeof(s.timeZone) - 1);
+		s.timeZone[sizeof(s.timeZone) - 1] = '\0';
+		settings::save();
+		clocksync::applyTimeZone();
+		pop();
+	}
+
+	void openClockZone(uint8_t)
+	{
+		const size_t count = std::min(timezones::count(), sizeof(zoneNames) / sizeof(zoneNames[0]));
+		for (size_t i = 0; i < count; i++)
+		{
+			zoneNames[i] = timezones::name(i);
+		}
+		const int current = timezones::find(settings::get().timeZone);
+		newEditor("Time zone", clockZoneEdited);
+		addField("", FieldKind::choice, current < 0 ? 0 : current, 0, static_cast<int32_t>(count) - 1, 1, true, ':', zoneNames);
+		openEditor();
+	}
+
 	void openClockPage(uint8_t)
 	{
 		clockRead = false;
@@ -1712,6 +1748,7 @@ namespace
 	const Item CLOCK_ITEMS[] = {
 		{ "Check & sync now", openClockPage, 0, nullptr },
 		{ "Auto sync", openClockAuto, 0, clockAutoValue },
+		{ "Time zone", openClockZone, 0, clockZoneValue },
 	};
 	const Menu CLOCK_MENU = { "Clock", CLOCK_ITEMS, sizeof(CLOCK_ITEMS) / sizeof(CLOCK_ITEMS[0]), nullptr, nullptr };
 

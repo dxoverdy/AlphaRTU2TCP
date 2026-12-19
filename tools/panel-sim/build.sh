@@ -10,7 +10,7 @@ rm -f "$OUT"/frames/*.pgm
 
 c++ -std=c++17 -O1 -Wall -Wextra \
 	-I"$HERE/shim" -I"$HERE/sim" -I"$ROOT/src" -I"$ROOT/include" \
-	"$ROOT/src/Ui.cpp" "$ROOT/src/AlphaText.cpp" "$ROOT/src/Settings.cpp" \
+	"$ROOT/src/Ui.cpp" "$ROOT/src/AlphaText.cpp" "$ROOT/src/Settings.cpp" "$ROOT/src/TimeZones.cpp" \
 	"$HERE/sim/Gfx.cpp" "$HERE/sim/Stubs.cpp" "$HERE/sim/main.cpp" \
 	-o "$OUT/panel-sim"
 

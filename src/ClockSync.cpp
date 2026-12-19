@@ -1,5 +1,6 @@
 #include "ClockSync.h"
 
+#include <stdlib.h>
 #include <sys/time.h>
 
 #include "config.h"
@@ -7,6 +8,7 @@
 #include "Inverter.h"
 #include "Log.h"
 #include "Settings.h"
+#include "TimeZones.h"
 
 namespace
 {
@@ -19,8 +21,25 @@ namespace
 	bool synced = false;			// lastSyncAt is valid
 	uint32_t lastAttemptAt = 0;
 	int32_t lastCorrection = 0;
+	int lastIsDst = -1;				// Daylight saving last seen (-1 = not known yet)
+	uint32_t lastDstCheckAt = 0;
 
-	// Inverter registers <-> time_t, both as wall-clock time in CLOCK_TIMEZONE.
+	// Check the inverter soon, whatever the sync interval (time zone or daylight saving changed).
+	void checkSoon()
+	{
+		synced = false;
+		lastAttemptAt = 0;
+	}
+
+	int isDstNow()
+	{
+		const time_t now = time(nullptr);
+		struct tm t;
+		localtime_r(&now, &t);
+		return t.tm_isdst > 0 ? 1 : 0;
+	}
+
+	// Inverter registers <-> time_t, both as wall-clock time in the chosen time zone.
 	time_t fromRegisters(const uint16_t r[3])
 	{
 		struct tm t = {};
@@ -52,8 +71,20 @@ namespace clocksync
 {
 	void begin()
 	{
-		configTzTime(CLOCK_TIMEZONE, CLOCK_NTP_SERVER_1, CLOCK_NTP_SERVER_2);
+		const char* zone = settings::get().timeZone;
+		configTzTime(timezones::posixFor(zone), CLOCK_NTP_SERVER_1, CLOCK_NTP_SERVER_2);
 		started = true;
+		LOGF("Clock: time zone %s", zone);
+	}
+
+	void applyTimeZone()
+	{
+		const char* zone = settings::get().timeZone;
+		setenv("TZ", timezones::posixFor(zone), 1);
+		tzset();
+		lastIsDst = -1;
+		checkSoon();
+		LOGF("Clock: time zone now %s", zone);
 	}
 
 	bool internetTimeKnown()
@@ -122,6 +153,21 @@ namespace clocksync
 			return;
 		}
 		const uint32_t now = millis();
+
+		// When daylight saving starts or ends, put the inverter's clock right now rather than
+		// at the next scheduled sync (AlphaESS's cloud may already have done it: then it's left alone).
+		if (now - lastDstCheckAt >= 10000)
+		{
+			lastDstCheckAt = now;
+			const int dst = isDstNow();
+			if (lastIsDst >= 0 && dst != lastIsDst)
+			{
+				LOGF("Clock: daylight saving %s, checking the inverter", dst ? "started" : "ended");
+				checkSoon();
+			}
+			lastIsDst = dst;
+		}
+
 		const bool due = !synced || now - lastSyncAt >= hours * 3600000UL;
 		if (!due || (lastAttemptAt && now - lastAttemptAt < RETRY_MS))
 		{

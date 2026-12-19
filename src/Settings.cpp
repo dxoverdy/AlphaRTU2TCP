@@ -1,6 +1,7 @@
 #include "Settings.h"
 
 #include <Preferences.h>
+#include <string.h>
 
 #include "config.h"
 #include "Log.h"
@@ -31,6 +32,11 @@ namespace
 		{
 			s.clockSyncHours = 24;
 		}
+		if (timezones::find(s.timeZone) < 0)
+		{
+			strncpy(s.timeZone, timezones::find(CLOCK_TIMEZONE) < 0 ? timezones::name(0) : CLOCK_TIMEZONE, sizeof(s.timeZone) - 1);
+			s.timeZone[sizeof(s.timeZone) - 1] = '\0';
+		}
 		if (s.modbusTcpMode > static_cast<uint8_t>(ModbusTcpMode::off))
 		{
 			s.modbusTcpMode = static_cast<uint8_t>(MODBUS_TCP_MODE);
@@ -58,15 +64,16 @@ namespace settings
 		current.modeMinutes = prefs.getUShort("modeMin", defaults.modeMinutes);
 		current.screenTimeoutSeconds = prefs.getUShort("scrTo", defaults.screenTimeoutSeconds);
 		current.clockSyncHours = prefs.getUChar("clkH", defaults.clockSyncHours);
+		if (prefs.isKey("tz")) prefs.getString("tz", current.timeZone, sizeof(current.timeZone));
 		current.ethernet = prefs.getBool("eth", defaults.ethernet);
 		current.cloud = prefs.getBool("cloud", defaults.cloud);
 		current.modbusTcpMode = prefs.getUChar("mtcpMode", defaults.modbusTcpMode);
 		current.modbusTcpWrites = prefs.getBool("mtcpWr", defaults.modbusTcpWrites);
 		validate(current);
-		LOGF("Settings: charge %uW %umin %u%%, discharge %uW %umin %u%%, other modes %uW %umin, screen %us, clock sync %uh",
+		LOGF("Settings: charge %uW %umin %u%%, discharge %uW %umin %u%%, other modes %uW %umin, screen %us, clock sync %uh, time zone %s",
 			 current.chargeWatts, current.chargeMinutes, current.chargeSoc, current.dischargeWatts,
 			 current.dischargeMinutes, current.dischargeSoc, current.modeWatts, current.modeMinutes, current.screenTimeoutSeconds,
-			 current.clockSyncHours);
+			 current.clockSyncHours, current.timeZone);
 		LOGF("Connections: Ethernet %s, cloud %s, Modbus TCP mode %u, writes %s", current.ethernet ? "on" : "off",
 			 current.cloud ? "on" : "off", current.modbusTcpMode, current.modbusTcpWrites ? "allowed" : "off");
 	}
@@ -90,6 +97,7 @@ namespace settings
 		prefs.putUShort("modeMin", current.modeMinutes);
 		prefs.putUShort("scrTo", current.screenTimeoutSeconds);
 		prefs.putUChar("clkH", current.clockSyncHours);
+		prefs.putString("tz", current.timeZone);
 		prefs.putBool("eth", current.ethernet);
 		prefs.putBool("cloud", current.cloud);
 		prefs.putUChar("mtcpMode", current.modbusTcpMode);

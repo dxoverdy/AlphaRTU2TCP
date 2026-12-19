@@ -174,7 +174,7 @@ The panel is for **managing** the inverter, not just reading numbers.  The scree
   - *Stop*: back to normal.
 - **Time of use**: read from the inverter when you open it - charge periods on/off, charge periods 1 and 2 (HH:MM-HH:MM), stop-charging SOC, discharge periods on/off, discharge periods 1 and 2, backup reserve.  Change what you like, then *Save changes*: one write, read back to confirm it stuck.  Leaving with unsaved changes asks first.
 - **Faults & status**: system, inverter and battery faults and warnings in words (raw values underneath), battery and relay status, working mode, lowest/highest cell voltage and temperature.  SET re-reads.
-- **Clock**: the inverter's clock beside internet time, live, and how far apart they are; SET sets the inverter's clock.  *Auto sync*: off, or every 1, 6, 12 or 24 hours.
+- **Clock**: the inverter's clock beside internet time, live, and how far apart they are; SET sets the inverter's clock.  *Auto sync*: off, or every 1, 6, 12 or 24 hours.  *Time zone*: the place whose local time the inverter keeps (see [Inverter clock](#inverter-clock)).
 - **System setup**: AC-coupled PV size, DC PV size (hybrids), max feed-in %.  *Advanced* (behind a warning): system mode AC/DC/hybrid, meter/CT type, grid and PV CT ratios, battery-ready.  Each is written on its own (never as a block - the block also holds the Modbus address) and read back.
 - **Inverter LAN**: the inverter's own network settings as it reports them (DHCP or static, IP, mask, gateway).  *Use DHCP* in one step - handy when an installer left a static address - or set a static address (it must be in 192.168.50.x for the bridge).  On a SMILE-B3 the change is accepted but doesn't take effect while it's running - expect it at the inverter's next restart.
 - **Connections**:
@@ -201,7 +201,8 @@ The same front panel in a browser: open **http://AlphaRTU2TCP.local/** (or its I
 |---|---|
 | `GET /api/status` | JSON: firmware, uptime, starts by cause, free memory, WiFi signal, inverter online, RS485/relay state, Ethernet link, inverter IP, Modbus TCP mode and clients, bus statistics, inverter clock |
 | `GET /api/settings` | JSON: AlphaRTU2TCP's own settings |
-| `POST /api/settings` | Change any of: `ethernet`, `cloud`, `modbusTcpWrites` (1/0); `modbusTcpMode` (`auto`, `rs485`, `inverter`, `off`); `clockSyncHours`, `screenTimeoutSeconds`; dispatch starting values `chargeWatts`, `chargeMinutes`, `chargeSoc`, `dischargeWatts`, `dischargeMinutes`, `dischargeSoc`, `modeWatts`, `modeMinutes`.  Saved straight away (out-of-range values are clamped, as on the panel); the reply says `restartNeeded: true` when a change (Ethernet, Modbus TCP mode) only takes effect after a restart |
+| `POST /api/settings` | Change any of: `ethernet`, `cloud`, `modbusTcpWrites` (1/0); `modbusTcpMode` (`auto`, `rs485`, `inverter`, `off`); `timeZone` (e.g. `Europe/London`); `clockSyncHours`, `screenTimeoutSeconds`; dispatch starting values `chargeWatts`, `chargeMinutes`, `chargeSoc`, `dischargeWatts`, `dischargeMinutes`, `dischargeSoc`, `modeWatts`, `modeMinutes`.  Saved straight away (out-of-range values are clamped, as on the panel); the reply says `restartNeeded: true` when a change (Ethernet, Modbus TCP mode) only takes effect after a restart |
+| `GET /api/timezones` | The time zone names `timeZone` accepts |
 | `POST /api/restart` | Restart AlphaRTU2TCP |
 | `POST /api/key?k=...` | Press a key: `up`, `down`, `left`, `right`, `mid`, `set`, `back` |
 | `GET /api/screen` | The screen as 1024 bytes (128x64, one bit per pixel, 8-pixel-high strips like the SSD1306's memory) |
@@ -274,7 +275,9 @@ The panel (or your own Modbus client) uses the inverter's **dispatch** function,
 | 19 No battery charge | Self-consumption without charging |
 
 # Inverter clock
-The inverter's clock drifts (a SMILE-B3 was 4 minutes slow after a few days), and its time-of-use periods run on it - a slow clock can mean minutes of charging at the day rate.  AlphaRTU2TCP gets the time from internet time servers and sets the inverter's clock at start-up and then every 24 hours (*Clock → Auto sync*: off, 1, 6, 12 or 24h) if it has drifted by 2 seconds or more.  It's kept in **UTC**, which UK time-of-use tariffs use all year; change `CLOCK_TIMEZONE` in `include/config.h` for local time.  Tested: with the clock synced, Economy 7's 07:30 end switched the house from grid to battery within 10 seconds of 07:30:00 UTC.
+The inverter's clock drifts (a SMILE-B3 was 4 minutes slow after a few days), and its time-of-use periods run on it - a slow clock can mean minutes of charging at the day rate.  AlphaRTU2TCP gets the time from internet time servers and sets the inverter's clock at start-up and then every 24 hours (*Clock → Auto sync*: off, 1, 6, 12 or 24h) if it has drifted by 2 seconds or more.  **Time zone** (*Clock → Time zone*, a list of 75 places, or the web API): the inverter keeps local time for it, as AlphaESS's cloud does - pick the same zone as the cloud, or the two will keep correcting each other.  When the clocks change for summer time, AlphaRTU2TCP checks the inverter's clock within a minute instead of waiting for the next sync.  It starts on UTC until you choose (`CLOCK_TIMEZONE` in `include/config.h`).
+
+**The charge and discharge periods are not moved.**  They run on the inverter's clock, so a tariff that keeps GMT all year (Economy 7) needs its times moving by an hour when the clocks change: in the UK, an hour earlier in summer (e.g. 00:30-07:30 GMT becomes 01:30-08:30 BST).  Tested: with the clock synced, Economy 7's 07:30 end switched the house from grid to battery within 10 seconds of 07:30:00.
 
 # Ethernet bridge and the cloud
 ```
