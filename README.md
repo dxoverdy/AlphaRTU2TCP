@@ -46,7 +46,7 @@ Add the OLED and navigation buttons to any of them for the front panel.
 | **1000µF 10V electrolytic + 100nF ceramic** | Across 3.3V and GND at the ESP32 (470µF also works) |
 | **Inline fuse holder + 1A slow-blow fuse** | In the DB9 +5.9V wire |
 | **DB9 male** solder connector + shell, 2-core cable | Power from the inverter |
-| Hold-up parts (optional) | 2 × 3F 3.0V **low-ESR cylindrical** supercapacitors + 2 × 1kΩ, 3 × 1N5819 Schottky diodes, 22Ω 1W resistor - see [Power](#power) |
+| Hold-up parts (optional) | 2 × **low-ESR cylindrical** supercapacitors, 3-10F (3.0V cells; or 2.7V cells with one more diode) + 2 × 1kΩ, 3-4 × 1N5819 Schottky diodes, 22Ω 1W resistor - see [Power](#power) |
 
 # Power
 There are three ways to power AlphaRTU2TCP.  **Use one at a time - never the DB9 and USB together.**
@@ -82,7 +82,7 @@ So for a build **without the cloud**, choose one of:
 1. **USB or a 5V supply** (above) - simplest.
 2. **A hold-up supercapacitor** at the buck's input, to carry the box through each power cut:
    - The cut lasts roughly 3-6 seconds (the network log shows 5-8 seconds offline, about 2 of which is the ESP32 starting again).  The box needs about 0.45W, so riding through 6 seconds takes about **2.7J**.
-   - **Recommended: two 3F, 3.0V low-ESR cylindrical supercapacitors in series (1.5F, rated 6.0V), with a 1kΩ resistor across each** to keep them sharing the voltage.  **Not coin-stack "memory backup" supercaps** - they are sold as "1.5F 5.5V" too, but their tens of ohms of internal resistance can't deliver the box's 100-150mA.  Look for ESR under 0.2Ω.  (2.7V cells: add a third series diode - fully charged they would otherwise sit right at their 5.4V limit.)
+   - **Recommended: two 3F, 3.0V low-ESR cylindrical supercapacitors in series (1.5F, rated 6.0V), with a 1kΩ resistor across each** to keep them sharing the voltage.  **Not coin-stack "memory backup" supercaps** - they are sold as "1.5F 5.5V" too, but their tens of ohms of internal resistance can't deliver the box's 100-150mA.  Look for ESR under 0.2Ω.  **2.7V cells (e.g. the popular 3.3F 2.7V) are fine with a third 1N5819 in series**, which keeps the pair at about 5.2-5.3V (~2.6V per cell) instead of sitting at their 5.4V limit.  Anything from 3F to 10F per cell works: bigger holds longer but takes longer to charge (a 10F pair ~9 minutes).
    - Fed through **two 1N5819 Schottky diodes in series** (they stop the capacitor feeding back into the DB9 and keep it below its rating), charged through a **22Ω 1W resistor** (so it can't pull a big surge from the inverter's port) with a **third 1N5819 across the resistor** (so it discharges freely into the buck).  Between about 5.3V and the buck's 4.5V minimum it holds roughly 6J - 13 seconds at full load.  It takes a couple of minutes to charge after the box first powers up.
    - **Check your buck converter works down to 4.5V in** (MP1584-based modules do).
    - **An ordinary electrolytic is far too small.**  A 3300µF capacitor at the buck input holds about 0.013J between 5.3V and 4.5V - **around 30 milliseconds**.  (We already had 1000µF on the 3.3V rail and it reset every cycle.)  Electrolytics are right for smoothing millisecond dips, not for seconds.
