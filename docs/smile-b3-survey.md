@@ -24,7 +24,7 @@ batteries (11.468kWh, BMS V1.67), AC-coupled 5kWp PV, UK G99.  Serial numbers ar
 | **Max power** | the inverter caps at ~2,980W battery-side / ~2,800W AC (60A) whatever you ask | the battery's own 5,140W (0x012C/D) |
 
 Not available from a B3 at all: meter current, reactive / apparent power and power factor (all 0),
-battery state of health and remaining time (0), time-period minutes (hours only - see below),
+battery state of health and remaining time (0),
 battery serial numbers, "maximum grid charging power", tariff and away-mode settings (cloud only).
 
 ## Dispatch, tested
@@ -137,7 +137,7 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
 | Max feed-in factor 100 | 0x0800 | 100% | ✓ |
 | Backup reserve 11%, charge cut-off 100% | 0x0850 / 0x0855 | 11 / 100 | ✓ |
 | Charge period control on, discharge off | 0x084F | 1 | ✓ |
-| Charge 00:30-07:30, discharge 06:15-12:00 | 0x0856-7, 0x0851-2 | 0-7, 6-12 | hours only |
+| Charge 00:30-07:30, discharge 06:15-12:00 | hours 0x0856-7, 0x0851-2; minutes 0x085E-F, 0x085A-B | 0:30-7:30, 6:15-12:00 | ✓ (minutes found later - see More findings) |
 | PV total 23,735.9kWh | 0x0092, 0x08D2 | 23,735.9 | ✓ |
 
 ## Every register
@@ -331,13 +331,13 @@ system was at 10% SOC, idle, at night.
 | `0810` | SYSTEM_CONFIG_RW_MODBUS_BAUD_RATE | `55 03 08 10 00 01` | `55 03 02 00 00` | 0 | baud rate - never write |
 | `084F` | TIMING_RW_TIME_PERIOD_CONTROL_FLAG | `55 03 08 4f 00 01` | `55 03 02 00 01` | 1 |  |
 | `0850` | TIMING_RW_UPS_RESERVE_SOC | `55 03 08 50 00 01` | `55 03 02 00 0b` | 11 | backup reserve SOC % (cloud: 11%) |
-| `0851` | TIMING_RW_TIME_DISCHARGE_START_TIME_1 | `55 03 08 51 00 01` | `55 03 02 00 06` | 6 H | whole hours only (cloud shows 06:15) |
+| `0851` | TIMING_RW_TIME_DISCHARGE_START_TIME_1 | `55 03 08 51 00 01` | `55 03 02 00 06` | 6 H | hours; the minutes are in 0x085A (15) - see More findings |
 | `0852` | TIMING_RW_TIME_DISCHARGE_STOP_TIME_1 | `55 03 08 52 00 01` | `55 03 02 00 0c` | 12 H |  |
 | `0853` | TIMING_RW_TIME_DISCHARGE_START_TIME_2 | `55 03 08 53 00 01` | `55 03 02 00 00` | 0 H |  |
 | `0854` | TIMING_RW_TIME_DISCHARGE_STOP_TIME_2 | `55 03 08 54 00 01` | `55 03 02 00 00` | 0 H |  |
 | `0855` | TIMING_RW_CHARGE_CUT_SOC | `55 03 08 55 00 01` | `55 03 02 00 64` | 100 |  |
-| `0856` | TIMING_RW_TIME_CHARGE_START_TIME_1 | `55 03 08 56 00 01` | `55 03 02 00 00` | 0 H | whole hours only (cloud shows 00:30) |
-| `0857` | TIMING_RW_TIME_CHARGE_STOP_TIME_1 | `55 03 08 57 00 01` | `55 03 02 00 07` | 7 H | whole hours only (cloud shows 07:30) |
+| `0856` | TIMING_RW_TIME_CHARGE_START_TIME_1 | `55 03 08 56 00 01` | `55 03 02 00 00` | 0 H | hours; the minutes are in 0x085E (30) |
+| `0857` | TIMING_RW_TIME_CHARGE_STOP_TIME_1 | `55 03 08 57 00 01` | `55 03 02 00 07` | 7 H | hours; the minutes are in 0x085F (30) |
 | `0858` | TIMING_RW_TIME_CHARGE_START_TIME_2 | `55 03 08 58 00 01` | `55 03 02 00 00` | 0 H |  |
 | `0859` | TIMING_RW_TIME_CHARGE_STOP_TIME_2 | `55 03 08 59 00 01` | `55 03 02 00 00` | 0 H |  |
 | `0880` | DISPATCH_RW_DISPATCH_START | `55 03 08 80 00 01` | `55 03 02 00 00` | 0 |  |

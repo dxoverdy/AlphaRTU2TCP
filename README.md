@@ -255,7 +255,29 @@ The inverter's clock drifts (a SMILE-B3 was 4 minutes slow after a few days), an
 Home WiFi  <--  AlphaRTU2TCP (WiFi, NAT)  <--  W5500  <--  crossover  <--  inverter LAN port
                 192.168.50.1                                                gets 192.168.50.2 by DHCP
 ```
-AlphaRTU2TCP gives the inverter an address on its own private subnet, passes on your router's DNS server and (with *Inverter cloud* on) routes it out over WiFi.  With the cloud off nothing is routed at all - not just DNS - so the inverter can't reach anything beyond AlphaRTU2TCP; relaying to its own Modbus TCP still works.  Change `BRIDGE_IP` in `include/config.h` if `192.168.50.x` is already used at home.  No W5500?  Turn *Connections → Ethernet bridge* off (or `ENABLE_ETHERNET_BRIDGE` false) - Modbus TCP works without it.  AlphaCloud keeps days of readings in the inverter and uploads them when it reconnects.
+AlphaRTU2TCP acts as a small router for the inverter's LAN port.  None of the connection settings change anything in the inverter - they are all about what AlphaRTU2TCP does:
+
+| Setting | Where it acts | On | Off |
+|---|---|---|---|
+| **Ethernet bridge** | The W5500 (needs a restart) | The inverter's LAN port has a link; AlphaRTU2TCP hands it 192.168.50.2, a gateway and your router's DNS (DHCP) | The W5500 isn't started: the inverter's LAN port sees no link at all, as if unplugged |
+| **Inverter cloud** | AlphaRTU2TCP's routing (NAT), live; only with the bridge on | The inverter's traffic is passed on to the internet over WiFi - AlphaCloud works | Nothing is routed beyond 192.168.50.x - not just DNS, all of it.  Link, address and DNS stay, so the inverter believes it's online but can't reach anything |
+| **Modbus TCP** | Who answers port 502 on AlphaRTU2TCP's WiFi address (needs a restart) | *Auto*: relay to the inverter's own Modbus TCP if it has one, otherwise answer over RS485.  *RS485 only*, *Inverter's own* | Nothing on port 502 |
+| **TCP writes** | The Modbus TCP server, live | Clients may write (functions 06 / 16) | Read-only |
+
+The RS485 side - the panel, the clock sync, and Modbus TCP over RS485 - doesn't depend on the Ethernet bridge or the cloud at all.  Relaying to an inverter's own Modbus TCP connects from AlphaRTU2TCP's own address, so it needs no routing and works with the cloud off.  Change `BRIDGE_IP` in `include/config.h` if `192.168.50.x` is already used at home.  No W5500?  Turn the bridge off - Modbus TCP works without it.  AlphaCloud keeps days of readings in the inverter and uploads them when it reconnects.
+
+**What a SMILE-B3 does in each state** (tested):
+
+| Inverter sees | How it gets there | RS485 | DB9 power |
+|---|---|---|---|
+| Online | Bridge on, cloud on, internet up | ✓ | steady |
+| A network that leads nowhere | Bridge on and *cloud off* - **or your internet is down** | ✗ silent after ~7 minutes, back when the internet returns | steady |
+| No network | Bridge off / no W5500 | ✓ | switched off for a few seconds every ~75s (see [Power](#power)) |
+
+**If your internet goes down** (broadband outage) while WiFi stays up, the inverter is in the middle row: after about 7 minutes a SMILE-B3 stops answering RS485, so Modbus TCP over RS485, Home Assistant and the panel's live readings stop until the internet is back - and then recover by themselves.  (The panel's menus, AlphaRTU2TCP's own WiFi and the inverter's normal operation are unaffected; the inverter keeps running its schedule.)  Ways to live with it:
+- **Accept it** for short outages: everything recovers on its own once the internet returns.
+- **Power from USB or 5V and turn the bridge off** for a build that never depends on the internet (no cloud).
+- *Planned:* an internet watchdog that takes the inverter's Ethernet link down when the internet has been unreachable for a couple of minutes - the "no network" state, in which RS485 keeps working - and brings it back afterwards.  It needs one more test first (whether RS485 comes back when the link drops after it has gone silent).
 
 # Logs, updates and safe mode
 - **Network log:** everything the serial monitor shows is also on port 23.  `nc AlphaRTU2TCP.local 23` (or the IP; PuTTY in Raw mode on Windows) shows the recent history - start-up messages included - then new lines live.  Read-only.  Each start is counted by cause (`Start #N since first flash: ... power loss, ... brownout, ... crash/watchdog`) and every 15 minutes it logs uptime, free memory and WiFi signal.  For every RS485 frame, uncomment `RTU_DEBUG_TX_RX` in `include/config.h`.
