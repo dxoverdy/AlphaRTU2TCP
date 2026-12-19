@@ -169,7 +169,7 @@ The panel is for **managing** the inverter, not just reading numbers.  The scree
 **Menu**
 - **Dispatch**
   - *Force charge* / *Force discharge*: power (up to 32kW - the inverter holds itself to its own limit, ~3kW on a B3), time (hh:mm), target SOC - pre-filled with what you last sent, confirmed before sending.  Ends by itself once the target is reached.
-  - *Other modes*, each on a timer (power and time pre-filled with what you last used): PV-only charging, Load following (with a discharge limit), Maximise output, Normal + limit, Optimise consumption, Charge from grid, No battery charge.
+  - *Other modes*, each on a timer (power and time pre-filled with what you last used): PV-only charging (with a charge limit), Load following and Normal + limit (with a limit both ways), Maximise output, Optimise consumption, Charge from grid, No battery charge.
   - *Active dispatch*: what the inverter has been told to do (by the panel, Home Assistant or anything else) - SET stops it.
   - *Stop*: back to normal.
 - **Time of use**: read from the inverter when you open it - charge periods on/off, charge periods 1 and 2 (HH:MM-HH:MM), stop-charging SOC, discharge periods on/off, discharge periods 1 and 2, backup reserve.  Change what you like, then *Save changes*: one write, read back to confirm it stuck.  Leaving with unsaved changes asks first.

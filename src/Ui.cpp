@@ -586,8 +586,10 @@ namespace
 	// mode 5 with +500W at 460W - so + is a discharge limit.  Mode 7 and (at night) 6 charged from
 	// the grid at full rate, 1 kept the battery idle, 19 ran self-consumption, 4 discharged at the
 	// full ~3kW and exported the surplus.  3 follows the house load up to its limit; 5 holds the
-	// limit even when the house needs more.  No mode discharges below the backup reserve.  Not
-	// yet tested: 19's charge cap (needs daytime solar).
+	// limit even when the house needs more.  No mode discharges below the backup reserve.
+	// With solar (2026-12-19): mode 1's power is its charge limit (0 = never charges); 3 and 5
+	// limit charging from solar too; 6 charges at full rate, solar first; 19 never charges and
+	// exports all spare solar whatever power is written.
 	struct ModeInfo
 	{
 		uint8_t mode;
@@ -598,13 +600,13 @@ namespace
 		const char* powerLabel;
 	};
 	const ModeInfo OTHER_MODES[] = {
-		{ 1, "PV-only charging", "Battery won't power", "the house; charges", 0, nullptr },
-		{ 3, "Load following", "Self-consumption with", "a discharge limit", +1, "Max out" },
+		{ 1, "PV-only charging", "Charge from spare", "solar only, up to:", -1, "Max in" },
+		{ 3, "Load following", "Self-consumption,", "limited both ways", +1, "Limit" },
 		{ 4, "Maximise output", "Battery adds to solar", "for max AC output", 0, nullptr },
-		{ 5, "Normal + limit", "Normal mode with a", "discharge limit", +1, "Max out" },
+		{ 5, "Normal + limit", "Normal mode, battery", "limited both ways", +1, "Limit" },
 		{ 6, "Optimise consumptn", "Solar charges first,", "grid tops it up", 0, nullptr },
 		{ 7, "Charge from grid", "Charge the battery", "from the grid only", 0, nullptr },
-		{ 19, "No battery charge", "Self-consumption,", "charging capped", -1, "Max in" },
+		{ 19, "No battery charge", "Battery powers house,", "spare solar exported", 0, nullptr },
 	};
 	constexpr uint8_t OTHER_MODE_COUNT = sizeof(OTHER_MODES) / sizeof(OTHER_MODES[0]);
 	uint8_t modeChoice = 0;
