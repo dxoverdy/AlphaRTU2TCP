@@ -223,6 +223,38 @@ views:
     - type: energy-date-selection
       grid_options:
         columns: full
+    - type: statistics-graph
+      title: Power, 00:00-24:00 (pick the day above)
+      energy_date_selection: true
+      period: 5minute
+      chart_type: line
+      stat_types:
+      - mean
+      entities:
+      - entity: sensor.alpha_solar_power
+        name: Solar
+      - entity: sensor.alpha_load
+        name: House
+      - entity: sensor.alpha_grid_power_importing
+        name: Grid import
+      - entity: sensor.alpha_grid_power_exporting
+        name: Grid export
+      - entity: sensor.alpha_battery_power_charging
+        name: Battery charging
+      - entity: sensor.alpha_battery_power_discharging
+        name: Battery discharging
+    - type: statistics-graph
+      title: Battery %, 00:00-24:00
+      energy_date_selection: true
+      period: 5minute
+      chart_type: line
+      stat_types:
+      - mean
+      min_y_axis: 0
+      max_y_axis: 100
+      entities:
+      - entity: sensor.alpha_battery_soc
+        name: Battery
     - type: energy-usage-graph
       title: Energy use
       grid_options:
