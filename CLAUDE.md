@@ -46,6 +46,11 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - RS485 robustness: one retry; drain the line after any failure (a late reply was once paired with
   the next request); circuit breaker after 3 failures with a 0x1000 health check (a B3 ignores
   registers it lacks - those mustn't trip it).
+- **Web panel** (2026-12-19, `src/WebPanel.cpp`): http://192.168.1.145/ (basic auth `admin` + the OTA
+  password from secrets.h - read it into a shell variable, never print it).  An assistant can drive
+  it too: `/api/status`, `/api/settings` (GET/POST, e.g. `ethernet=0` + `/api/restart` for tests
+  instead of asking Dan to use the keys), `/api/key?k=` to walk the real menus, `/api/screen` to
+  see the result.  Inverter settings stay behind the menus on purpose - no direct register API.
 - Next: solar tests (mode 19 cap, PV-only, optimise consumption), the hold-up capacitor build.
 
 ## Where it came from

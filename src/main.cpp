@@ -39,6 +39,7 @@ Module map:
 #include "Settings.h"
 #include "Timing.h"
 #include "Ui.h"
+#include "WebPanel.h"
 
 namespace
 {
@@ -56,6 +57,20 @@ namespace
 	// "power on" = supply lost (or a glitch on EN, or a dip too fast for the brownout detector).
 	uint32_t starts = 0, powerLosses = 0, brownouts = 0, crashes = 0;
 
+	void countBoot(esp_reset_reason_t reason);
+}
+
+// Start counts for the web panel's status (counted in countBoot below).
+namespace diag
+{
+	uint32_t starts() { return ::starts; }
+	uint32_t powerLosses() { return ::powerLosses; }
+	uint32_t brownouts() { return ::brownouts; }
+	uint32_t crashes() { return ::crashes; }
+}
+
+namespace
+{
 	void countBoot(esp_reset_reason_t reason)
 	{
 		Preferences p;
@@ -155,6 +170,7 @@ void setup()
 	}
 
 	// After WiFi: it creates the TCP/IP stack and event loop these plug into.
+	webpanel::begin();
 	bridge::begin();
 	modbustcp::begin();
 	inverter::begin();
@@ -172,6 +188,7 @@ void loop()
 			modbustcp::loop();
 			inverter::loop();
 			clocksync::loop();
+			webpanel::loop();
 		}
 		ui::loop();
 	}

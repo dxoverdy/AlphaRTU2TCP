@@ -111,6 +111,14 @@ namespace buttons
 		LOGF("Buttons ready");
 	}
 
+	void inject(Key key)
+	{
+		if (queue)
+		{
+			post(key, false, 0);
+		}
+	}
+
 	bool next(KeyEvent& event)
 	{
 		return queue && xQueueReceive(queue, &event, 0) == pdTRUE;

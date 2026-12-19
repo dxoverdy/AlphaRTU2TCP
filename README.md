@@ -18,7 +18,7 @@ Developed and tested on a **Storion SMILE-B3** (no Modbus TCP of its own).  Othe
 ---
 
 ## Contents
-[Choosing your setup](#choosing-your-setup) · [Parts](#parts) · [Power](#power) · [Wiring](#wiring) · [Connecting to the inverter](#connecting-to-the-inverter) · [Flashing](#flashing) · [Front panel](#front-panel) · [Modbus TCP](#modbus-tcp) · [Home Assistant](#home-assistant) · [Dispatch: force charge, discharge and other modes](#dispatch-force-charge-discharge-and-other-modes) · [Inverter clock](#inverter-clock) · [Ethernet bridge and the cloud](#ethernet-bridge-and-the-cloud) · [Logs, updates and safe mode](#logs-updates-and-safe-mode) · [Restarting the inverter by hand](#restarting-the-inverter-by-hand) · [Troubleshooting](#troubleshooting)
+[Choosing your setup](#choosing-your-setup) · [Parts](#parts) · [Power](#power) · [Wiring](#wiring) · [Connecting to the inverter](#connecting-to-the-inverter) · [Flashing](#flashing) · [Front panel](#front-panel) · [Web panel](#web-panel) · [Modbus TCP](#modbus-tcp) · [Home Assistant](#home-assistant) · [Dispatch: force charge, discharge and other modes](#dispatch-force-charge-discharge-and-other-modes) · [Inverter clock](#inverter-clock) · [Ethernet bridge and the cloud](#ethernet-bridge-and-the-cloud) · [Logs, updates and safe mode](#logs-updates-and-safe-mode) · [Restarting the inverter by hand](#restarting-the-inverter-by-hand) · [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -187,6 +187,32 @@ The panel is for **managing** the inverter, not just reading numbers.  The scree
 - **AlphaRTU2TCP**: force charge/discharge starting values, screen timeout, *Power-cycle help* (the manual restart sequence), restart AlphaRTU2TCP.
 
 Not offered, on purpose: the Modbus address and baud rate (changing them cuts AlphaRTU2TCP off), the battery's main switch, factory reset and AlphaESS's factory/test registers, and restarting the inverter over Modbus (AlphaESS document a register for it, but the same register does a factory reset with a different value, and no B3 is known to support it).
+
+# Web panel
+The same front panel in a browser: open **http://AlphaRTU2TCP.local/** (or its IP address) on your home network.  You see the real screen, updated a couple of times a second, and the buttons work exactly like the keys on the box - every menu, setting and dispatch is there.  Keyboard: arrow keys, Enter = MID, space = SET, Escape = BACK.  (The screen view needs the OLED fitted; the API below works without one.)
+
+<img src="docs/panel/web-panel.png" width="350" alt="The web panel in a browser">
+
+**Login:** user `admin`, password = your `OTA_PASSWORD` from `include/secrets.h`.  To use a different one, add `#define WEB_PASSWORD "..."` to secrets.h.  **It's plain HTTP**, so the password isn't encrypted on the network: fine on a home network you trust, but **never forward port 80 to the internet**.  To turn the web panel off, set `ENABLE_WEB_PANEL = false` in `include/config.h`.
+
+**API** - for scripts, Home Assistant `rest` commands or an AI assistant.  Every request needs the login (`curl -u admin:PASSWORD ...`):
+
+| Request | What it does |
+|---|---|
+| `GET /api/status` | JSON: firmware, uptime, starts by cause, free memory, WiFi signal, inverter online, RS485/relay state, Ethernet link, inverter IP, Modbus TCP mode and clients, bus statistics, inverter clock |
+| `GET /api/settings` | JSON: AlphaRTU2TCP's own settings |
+| `POST /api/settings` | Change any of: `ethernet`, `cloud`, `modbusTcpWrites` (1/0); `modbusTcpMode` (`auto`, `rs485`, `inverter`, `off`); `clockSyncHours`, `screenTimeoutSeconds`; dispatch starting values `chargeWatts`, `chargeMinutes`, `chargeSoc`, `dischargeWatts`, `dischargeMinutes`, `dischargeSoc`, `modeWatts`, `modeMinutes`.  Saved straight away (out-of-range values are clamped, as on the panel); the reply says `restartNeeded: true` when a change (Ethernet, Modbus TCP mode) only takes effect after a restart |
+| `POST /api/restart` | Restart AlphaRTU2TCP |
+| `POST /api/key?k=...` | Press a key: `up`, `down`, `left`, `right`, `mid`, `set`, `back` |
+| `GET /api/screen` | The screen as 1024 bytes (128x64, one bit per pixel, 8-pixel-high strips like the SSD1306's memory) |
+
+```sh
+curl -u admin:PASSWORD http://AlphaRTU2TCP.local/api/status
+curl -u admin:PASSWORD -X POST -d "modbusTcpWrites=0" http://AlphaRTU2TCP.local/api/settings   # read-only Modbus TCP
+curl -u admin:PASSWORD -X POST -d "ethernet=1" http://AlphaRTU2TCP.local/api/settings && \
+curl -u admin:PASSWORD -X POST http://AlphaRTU2TCP.local/api/restart                           # bridge on
+```
+Inverter settings (dispatch, time periods, grid code...) aren't separate API calls on purpose: they go through the panel's menus - with the same checks and warnings - using `/api/key`, or through Modbus TCP.
 
 # Modbus TCP
 Point your Modbus client at **AlphaRTU2TCP's IP address, port 502, unit id 85**.

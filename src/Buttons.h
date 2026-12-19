@@ -22,5 +22,6 @@ namespace buttons
 {
 	void begin();
 	bool next(KeyEvent& event);		// Pops the next event, false if none
+	void inject(Key key);			// A press from elsewhere (the web panel) - behaves like the real key
 	const char* name(Key key);
 }

@@ -139,3 +139,12 @@ constexpr size_t NETWORK_LOG_HISTORY_BYTES = 4096;
 #define RTU_DEBUG                 // General progress and errors
 //#define RTU_DEBUG_LEVEL2        // Verbose tracing
 //#define RTU_DEBUG_TX_RX         // Hex dump of every Modbus RTU frame sent and received
+
+// ---------------------------------------------------------------------------------------------
+// Web panel (src/WebPanel.h): http://<DEVICE_NAME>.local/ - the live screen with its buttons, plus
+// a small JSON API for settings and status.  Login: user WEB_USER, password OTA_PASSWORD from
+// secrets.h (define WEB_PASSWORD there to use a different one).  Plain HTTP: home network only.
+// ---------------------------------------------------------------------------------------------
+constexpr bool ENABLE_WEB_PANEL = true;
+constexpr uint16_t WEB_PORT = 80;
+#define WEB_USER "admin"
