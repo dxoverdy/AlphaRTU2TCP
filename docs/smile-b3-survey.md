@@ -109,6 +109,27 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   | 19 No battery charge | -1000 | covered the house, never charged (the cap needs solar to show) |
 
   So for modes 3 and 5 the power is a discharge limit, written above 32000.
+- **The same modes with solar** (2026-12-19, 11:00-11:21, PV 0.6-2.0kW, house ~0.5kW, SOC ~75%;
+  the readings after 11:16 are from the coherent power set - see AlphaBus.cpp):
+
+  | Mode | Power | Result |
+  |---|---|---|
+  | normal | - | battery charged with the spare solar, grid within +-75W of zero |
+  | 1 PV-only charging | 0 | battery stayed at 0W; all spare solar (up to ~1kW) exported |
+  | 1 PV-only charging | -1500 | charged with the spare solar (250-950W), grid ~0: the power is the charge limit |
+  | 3 Load following | +1000 | charged from spare solar up to ~1000W (976W with 1.2kW spare), rest exported |
+  | 4 Maximise output | 0 | battery +2,980W, grid -4,150W: battery and solar all exported |
+  | 5 Normal + limit | +500 | charged at ~490W with 1.3kW spare, the rest exported: the limit works both ways |
+  | 6 Optimise consumption | 0 | battery charged at 2,720W throughout; grid import fell as solar rose (2.8kW -> 1.6kW) |
+  | 19 No battery charge | -300 | battery 0W, 1.4kW of spare solar exported; -200 earlier, with the cooker on, discharged to cover the house |
+
+- **The solar CT reads the right way round** on Dan's system (PV positive, and grid + inverter + PV
+  gives a sensible house load).  Its direction (and the grid CT's) is a switch in AlphaESS's cloud
+  (*Advanced Settings: PV / Grid Meter Reversed*); the register behind it isn't in the documents yet.
+- **House load needs the three powers from the same moment.**  Read one at a time from a 10s cache,
+  each could be a different age: with the battery swinging +-600W the sum showed -2,210W and +3,482W
+  for a ~500W house.  AlphaRTU2TCP now refreshes grid, PV meter, battery and inverter power (and the
+  PV strings) as one set.
 - **"A network but no internet" silences RS485 after ~7 minutes - by the inverter's own timer.**
   Tested twice (2026-12-17 with Home Assistant polling, 2026-12-19 with only a light probe): RS485
   stopped 6m53s and 6m55s after AlphaRTU2TCP stopped routing the inverter's traffic, so it is

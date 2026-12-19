@@ -56,7 +56,11 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   POSIX rules checked against the IANA database 2026-2029); Dan's box is on Europe/London.  The
   Economy 7 periods are NOT shifted automatically - Dan's call, he moves them twice a year.
   First real test: the clocks going forward on 2027-03-28 (watch the log for `daylight saving started`).
-- Next: solar tests (mode 19 cap, PV-only, optimise consumption), the hold-up capacitor build.
+- **2026-12-19 solar tests done** (survey, "The same modes with solar"): mode 1's power is the charge
+  limit (0 = no charging); 3 and 5 limit both ways; 6 = full-rate charge, solar first; 19 exports all
+  spare solar.  House load went negative/huge because readers mixed cache ages: AlphaBus now refreshes
+  the power registers as one set (POWER_SET), and HA's load template is clamped at 0.
+- Next: the hold-up capacitor build.
 
 ## Where it came from
 Split out of Alpha2MQTT (github.com/dxoverdy/Alpha2MQTT) in Dec 2026.  Alpha2MQTT stays the MQTT

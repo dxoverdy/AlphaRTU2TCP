@@ -4,6 +4,7 @@
 #include <WiFi.h>
 
 #include "config.h"
+#include "Alpha.h"
 #include "Log.h"
 
 namespace
@@ -162,6 +163,30 @@ namespace
 		}
 	}
 
+	// The live power figures, refreshed as one set.  House load = grid + inverter + PV meter, and
+	// readers (panel, Home Assistant) read them one at a time: if each came from the cache at a
+	// different age, a load that changes by the second gave nonsense sums - even negative house
+	// load (seen 2026-12-19 with the battery swinging +-600W).  So when any of them is read from the
+	// inverter, the rest are read straight after (~0.2s in all), and they age out of the cache together.
+	struct Range
+	{
+		uint16_t start;
+		uint16_t count;
+	};
+	const Range POWER_SET[] = {
+		{ alpha::GRID_TOTAL_ACTIVE_POWER, 2 },
+		{ alpha::PV_METER_TOTAL_ACTIVE_POWER, 2 },
+		{ alpha::BATTERY_POWER, 1 },
+		{ alpha::INVERTER_POWER_TOTAL, 2 },
+		{ alpha::PV_BLOCK_START, alpha::PV_BLOCK_COUNT },
+	};
+	bool refreshingPowerSet = false;
+
+	bool overlaps(const Range& r, uint16_t start, uint16_t count)
+	{
+		return start < r.start + r.count && r.start < start + count;
+	}
+
 	bool searching = false;
 	uint8_t consecutiveFailures = 0;
 	uint32_t pausedUntil = 0;		// 0 = not paused
@@ -293,6 +318,22 @@ namespace bus
 			values[i] = static_cast<uint16_t>((reply[2 + i * 2] << 8) | reply[3 + i * 2]);
 		}
 		store(start, count, values);
+
+		if (REGISTER_CACHE_SECONDS != 0 && !refreshingPowerSet && !searching)
+		{
+			bool inSet = false;
+			for (const Range& r : POWER_SET) inSet = inSet || overlaps(r, start, count);
+			if (inSet)
+			{
+				refreshingPowerSet = true;
+				uint16_t scratch[alpha::PV_BLOCK_COUNT];
+				for (const Range& r : POWER_SET)
+				{
+					if (!overlaps(r, start, count) && read(r.start, r.count, scratch, false) != ModbusResult::ok) break;
+				}
+				refreshingPowerSet = false;
+			}
+		}
 		return ModbusResult::ok;
 	}
 

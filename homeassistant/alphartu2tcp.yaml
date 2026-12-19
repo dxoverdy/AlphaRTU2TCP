@@ -282,9 +282,11 @@ template:
         device_class: power
         state_class: measurement
         # grid + inverter AC + AC-coupled PV.  (grid + battery + PV counts conversion loss as load.)
+        # Never below 0: if the three are read at different moments while the battery is changing
+        # fast, the sum can dip under 0 (AlphaRTU2TCP now refreshes them as one set; this is a backstop).
         state: >
-          {{ (states('sensor.alpha_grid_power') | int(0)) + (states('sensor.alpha_inverter_power') | int(0))
-           + (states('sensor.alpha_solar_power') | int(0)) }}
+          {{ [0, (states('sensor.alpha_grid_power') | int(0)) + (states('sensor.alpha_inverter_power') | int(0))
+           + (states('sensor.alpha_solar_power') | int(0))] | max }}
         availability: >
           {{ has_value('sensor.alpha_grid_power') and has_value('sensor.alpha_inverter_power')
              and has_value('sensor.alpha_solar_power') }}

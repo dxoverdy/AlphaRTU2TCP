@@ -263,16 +263,18 @@ The panel (or your own Modbus client) uses the inverter's **dispatch** function,
 - **Nothing discharges below the backup reserve** (Time of use → Backup reserve).
 - **Reactive power: write 32000, not 0** - see the survey for why.
 
-| Mode | What it does (tested on a SMILE-B3, at night) |
+| Mode | What it does (tested on a SMILE-B3 at night and with ~1-2kW of solar) |
 |---|---|
-| 1 PV-only charging | The battery won't power the house; it charges only from solar |
+| 1 PV-only charging | Charges from spare solar only (never the grid) and never powers the house.  **The power is the charge limit: write it as a charge (e.g. 32000 − 1500); 0 means no charging at all** |
 | 2 SOC control | Force charge or discharge at the set power to the target SOC |
-| 3 Load following | Self-consumption with a discharge limit (+W) |
-| 4 Maximise output | Discharges at full power, exporting what the house doesn't use |
-| 5 Normal + limit | Normal mode, discharge held to the limit (+W) even if the house needs more |
-| 6 Optimise consumption | Solar charges the battery first; the grid tops it up (at night: grid charging) |
+| 3 Load following | Self-consumption with a limit (+W) both ways: discharges up to it for the house, charges from spare solar up to it, exports the rest |
+| 4 Maximise output | Discharges at full power, exporting it and all the solar |
+| 5 Normal + limit | As mode 3: battery held to the limit (+W) both ways, charging and discharging |
+| 6 Optimise consumption | Charges at full rate (~2.7kW): solar first, the grid makes up the rest |
 | 7 Charge from grid | Charges from the grid at full rate |
-| 19 No battery charge | Self-consumption without charging |
+| 19 No battery charge | Powers the house from the battery but never charges: all spare solar is exported (the power value made no difference) |
+
+In normal running (no dispatch) the battery keeps the grid within about ±75W of zero, charging from spare solar and covering the house.
 
 # Inverter clock
 The inverter's clock drifts (a SMILE-B3 was 4 minutes slow after a few days), and its time-of-use periods run on it - a slow clock can mean minutes of charging at the day rate.  AlphaRTU2TCP gets the time from internet time servers and sets the inverter's clock at start-up and then every 24 hours (*Clock → Auto sync*: off, 1, 6, 12 or 24h) if it has drifted by 2 seconds or more.  **Time zone** (*Clock → Time zone*, a list of 75 places, or the web API): the inverter keeps local time for it, as AlphaESS's cloud does - pick the same zone as the cloud, or the two will keep correcting each other.  When the clocks change for summer time, AlphaRTU2TCP checks the inverter's clock within a minute instead of waiting for the next sync.  It starts on UTC until you choose (`CLOCK_TIMEZONE` in `include/config.h`).
