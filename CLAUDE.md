@@ -136,10 +136,13 @@ DHCP server was fine all along - that cost an evening.
 
 **Before any experiment that changes what the gateway returns** (relay tests, stand-in servers,
 deliberately silent RS485), pause Home Assistant's polling first (service `modbus.stop`, hub
-`alphartu2tcp`; HA restart or `modbus.restart` to resume).  Bogus readings poison the
+`alphartu2tcp`; `modbus.reload` to resume - there is no `modbus.restart` in HA 2026.11).  Moving the
+box to another inverter counts too: its totals look like meter resets.  Bogus readings poison the
 total_increasing energy statistics (a 1-minute relay test added 1.9 million kWh).  To repair:
-`recorder/adjust_sum_statistics` on the affected hour (subtract the recorded jump) and
-`utility_meter.calibrate` for the daily meters.
+`utility_meter.calibrate` the daily meters (value before + real change), wait for the 5-minute
+statistics to include the jumps, then `recorder/adjust_sum_statistics` by -(jump - real change) at
+each jump's 5-minute period - or at the start of its hour if that hour is already compiled, so the
+hourly (Energy dashboard) figures stay right.  Check the hourly sums after the next hour compiles.
 
 Panel screenshots/GIF: `tools/panel-sim/build.sh` (compiles the real Ui.cpp on the Mac).
 
