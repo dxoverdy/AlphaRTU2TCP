@@ -17,7 +17,8 @@ namespace
 	enum : uint8_t { F_0_001, F_0_01, F_0_1, F_0_4, F_1, F_10 };
 
 	// Presets, by model: measured on each, or (marked) assumed the same as a SMILE-B3 because the
-	// SMILE 5 tested had no batteries.  Docs: docs/smile-b3-survey.md, smile5/registers.md.
+	// SMILE 5 tested had no batteries (its inverter temperature: 24.0C read in an 18-20C room).
+	// B3 evidence: docs/smile-b3-survey.md.
 	const uint8_t PRESETS[2][scaling::REG_COUNT] = {
 		// SOC     cell V  cell T  inv T   TOU %   dispatch SOC
 		{ F_0_1, F_0_01, F_0_1, F_0_01, F_1, F_0_4 },		// SMILE-B3 (all measured)

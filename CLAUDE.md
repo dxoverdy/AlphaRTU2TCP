@@ -3,7 +3,7 @@
 Start with README.md for what the device does, the hardware, wiring and flashing.  This file is
 the background a developer (or AI assistant) needs that the README doesn't cover.
 
-## Status (2026-12-16)
+## Status (2026-12-20)
 - Compiles cleanly (`pio run -e esp32`, -Wall -Wextra, no warnings).
 - **Bench-tested on a 38-pin DevKitC-style board** (USB power): OLED, all 7 keys (SET/BACK on
   GPIO12/15 with internal pull-ups), WiFi + OTA, W5500 and the Ethernet bridge end to end - a Mac
@@ -56,8 +56,8 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   limit (0 = no charging); 3 and 5 limit both ways; 6 = full-rate charge, solar first; 19 exports all
   spare solar.  House load went negative/huge because readers mixed cache ages: AlphaBus now refreshes
   the power registers as one set (POWER_SET), and HA's load template is clamped at 0.
-- `smile5/` is a separate working area for Dan's dad's SMILE5 (bare unit, no batteries) - not part of
-  the firmware or its docs.
+- The SMILE 5 work (a bare unit: register dump, battery notes) lives outside this repo, in
+  ~/Documents/smile5 - not in git.  Don't bring it back in.
 
 ## Where it came from
 Split out of Alpha2MQTT (github.com/dxoverdy/Alpha2MQTT) in Dec 2026.  Alpha2MQTT stays the MQTT

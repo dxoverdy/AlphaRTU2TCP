@@ -151,11 +151,11 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
 - **Registers outside the list answer too** (0x0200 returned a value) rather than with an exception.
 - **A dispatch survives a gateway restart**: a 240s, 3000W charge kept charging while
   AlphaRTU2TCP restarted 60s in, and ended on the inverter's own timer at 241s.
-- **The DB9 dongle port is power-cycled by the EMS** (~75s on, 5-8s off) while the inverter has no
-  network.  Once its LAN port had internet (through AlphaRTU2TCP's bridge) the cycling stopped
-  and the cloud came back by itself.  The EMS polls the dongle over RS-232 on the same DB9
-  (`AT+WIFI_STATE?` etc., 115200 baud); a box powered from the DB9 that doesn't answer is
-  treated as a hung dongle whenever the inverter is offline.
+- **The DB9 dongle port was power-cycled by the EMS** (~75s on, 5-8s off) on the first evening,
+  with the dongle just removed and no network; it stopped once the inverter was online through the
+  bridge.  It was never reproduced afterwards - not with hours of no network, nor with the original
+  dongle put back and swapped out again - so it is treated as a one-off fault state.  Details and
+  possible causes: [issues-encountered.md](issues-encountered.md).
 
 ## Matches with AlphaCloud
 
@@ -342,7 +342,7 @@ system was at 10% SOC, idle, at night.
 | `0640` | INVERTER_INFO_R_MASTER_SOFTWARE_VERSION_1 | `55 03 06 40 00 05` | `55 03 0a 56 31 32 2e 30 32 00 00 00 00` | V12.02 |  |
 | `0645` | INVERTER_INFO_R_SLAVE_SOFTWARE_VERSION_1 | `55 03 06 45 00 05` | `55 03 0a 56 30 31 2e 30 35 00 00 00 00` | V01.05 |  |
 | `064A` | INVERTER_INFO_R_SERIAL_NUMBER_1 | `55 03 06 4a 00 0a` | `00 9f 00 00 00 17 55 03 14 41  … (redacted)` | (redacted) | ASCII inverter serial - redacted |
-| `0740` | SYSTEM_INFO_RW_SYSTEM_TIME_YEAR_MONTH | `55 03 07 40 00 01` | `55 03 02 1a 0c` | 0 xYYMM | read 0 one register at a time - read 0x0740-0x0742 together (untested) |
+| `0740` | SYSTEM_INFO_RW_SYSTEM_TIME_YEAR_MONTH | `55 03 07 40 00 01` | `55 03 02 1a 0c` | 0 xYYMM | read 0 one register at a time - read 0x0740-0x0742 together (works - see More findings) |
 | `0741` | SYSTEM_INFO_RW_SYSTEM_TIME_DAY_HOUR | `55 03 07 41 00 01` | `55 03 02 10 15` | 0 xDDHH |  |
 | `0742` | SYSTEM_INFO_RW_SYSTEM_TIME_MINUTE_SECOND | `55 03 07 42 00 01` | `55 03 02 07 06` | 0 xmmss |  |
 | `0743` | SYSTEM_INFO_R_EMS_SN_BYTE_1_2 | `55 03 07 43 00 01` | `00 a3 00 00 00 05 55 03 02 41  … (redacted)` | (redacted) | 8 registers of ASCII (EMS serial) - redacted |

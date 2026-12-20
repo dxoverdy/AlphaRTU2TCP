@@ -42,7 +42,7 @@ Add the OLED and navigation buttons to any of them for the front panel.
 | Ethernet **crossover** adapter or cable | Needed with the W5500.  Neither the W5500 nor the inverter can swap the send and receive pairs (no auto-MDIX), so a straight cable gives no link.  A short patch cable plus a crossover adapter works |
 | 1.3" 128x64 SH1106 I2C OLED, 4-pin | Optional: front panel |
 | 5-way navigation module with SET and RST buttons | Optional: front panel.  The 8-pin kind (COM, UP, DWN, LFT, RHT, MID, SET, RST) - plain switches, no resistors, no VCC pin |
-| **Buck converter set to 3.3V**, at least 1A out, working down to 4.5V in | For DB9 power |
+| **Buck converter set to 3.3V**, at least 1A out (e.g. an MP1584 module) | For DB9 power: about 5.9V in |
 | **1000µF 10V electrolytic + 100nF ceramic** | Across 3.3V and GND at the ESP32 (470µF also works) |
 | **Inline fuse holder + 1A slow-blow fuse** | In the DB9 +5.9V wire |
 | **DB9 male** solder connector + shell, 2-core cable | Power from the inverter |
@@ -66,7 +66,7 @@ There are three ways to power AlphaRTU2TCP.  **Use one at a time - never the DB9
 - **Fit the fuse.**  It protects the inverter's supply and the 5.9V wiring if something before the buck shorts (the buck protects everything after it).  A 1A slow-blow rides out the switch-on surge and WiFi's current bursts, which can blow a 500mA fast fuse.  Bench testing without one?  Measure DB9 pins 9 to 5 with a meter first: not near 0Ω.
 
 **The inverter and its network**
-- **After swapping out the dongle, get the inverter online through the bridge** (crossover adapter, cloud on), even if you later want no cloud.  On the very first evening, with the dongle just out, no network and a lot of restarts, the SMILE-B3 once switched the DB9 off for a few seconds about every 75 seconds until it got online.  Retests over the next days - no network for hours, the dongle put back and swapped out again - never brought it back, so it looks like a one-off fault state.  The full story, and a hold-up capacitor design in case you ever need one, are in [docs/issues-encountered.md](docs/issues-encountered.md).
+- **After swapping out the dongle, get the inverter online through the bridge** (crossover adapter, cloud on), even if you later want no cloud.  On the very first evening, with the dongle just out, no network and a lot of restarts, the SMILE-B3 once switched the DB9 off for a few seconds about every 75 seconds until it got online.  It was a fault condition from that first day's setup: retests over the next days - no network for hours, the dongle put back and swapped out again - never brought it back, and it hasn't happened since.  The possible causes, and a hold-up capacitor design in case you ever need one, are in [docs/issues-encountered.md](docs/issues-encountered.md).
 - **Don't try to fool it with "LAN but no internet"** (*Inverter cloud* off): about 7 minutes after losing the internet the SMILE-B3 **stopped answering RS485** altogether until the cloud came back.  So a no-cloud build should have **no inverter network at all** (no W5500, or the bridge off).
 
 # Wiring
@@ -303,7 +303,7 @@ The RS485 side - the panel, the clock sync, and Modbus TCP over RS485 - doesn't 
 **If your internet goes down** (broadband outage) while WiFi stays up, the inverter is in the middle row: after about 7 minutes a SMILE-B3 stops answering RS485, so Modbus TCP over RS485, Home Assistant and the panel's live readings stop until the internet is back - and then recover by themselves.  (The panel's menus, AlphaRTU2TCP's own WiFi and the inverter's normal operation are unaffected; the inverter keeps running its schedule.)  Ways to live with it:
 - **Accept it** for short outages: everything recovers on its own once the internet returns.
 - **Power from USB or 5V and turn the bridge off** for a build that never depends on the internet (no cloud).
-- *Being tested:* what revives it is the inverter's **Ethernet link coming back up** - RS485 answered about 15 seconds after the link returned, before the inverter even had an address - while taking the link away for 13 minutes did nothing.  So a watchdog that briefly drops and restores the inverter's link every few minutes while the internet is down might keep RS485 alive through an outage.  Not built yet: it needs a test with the internet off for longer.
+- *An idea, not built:* what revives it is the inverter's **Ethernet link coming back up** - RS485 answered about 15 seconds after the link returned, before the inverter even had an address - while taking the link away for 13 minutes did nothing.  So a watchdog that briefly drops and restores the inverter's link every few minutes while the internet is down might keep RS485 alive through an outage.  Not built yet: it needs a test with the internet off for longer.
 
 # Logs, updates and safe mode
 - **Network log:** everything the serial monitor shows is also on port 23.  `nc AlphaRTU2TCP.local 23` (or the IP; PuTTY in Raw mode on Windows) shows the recent history - start-up messages included - then new lines live.  Read-only.  Each start is counted by cause (`Start #N since first flash: ... power loss, ... brownout, ... crash/watchdog`) and every 15 minutes it logs uptime, free memory and WiFi signal.  For every RS485 frame, uncomment `RTU_DEBUG_TX_RX` in `include/config.h`.

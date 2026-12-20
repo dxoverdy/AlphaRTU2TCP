@@ -1,5 +1,0 @@
-alphatext_cli
-dump.log
-__pycache__/
-# Full dump and tables: they contain the unit's serial number.  Redacted copies are one level up.
-gitexcluded/

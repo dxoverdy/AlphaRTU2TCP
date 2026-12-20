@@ -16,9 +16,18 @@ every 75 seconds** (pin 9 measured at 0V).  It kept doing so all night.  AlphaRT
 **What it wasn't.**  Not load (W5500 unplugged and Home Assistant's polling stopped: still cycled),
 and not heat (the buck was cold).
 
-**The theory at the time.**  The EMS polls its Wi-Fi dongle over RS-232 on DB9 pins 2/3 (115200 baud,
-`AT+WIFI_STATE?`, `AT+C0_LINK?`, `AT+STA_EIRP?`).  AlphaRTU2TCP doesn't answer, so the EMS might be
-resetting what it takes for a hung dongle.
+**Possible causes - none proven:**
+- **The EMS resetting what it took for a hung dongle.**  It polls its Wi-Fi dongle over RS-232 on
+  DB9 pins 2/3 (115200 baud, `AT+WIFI_STATE?`, `AT+C0_LINK?`, `AT+STA_EIRP?`) and AlphaRTU2TCP doesn't
+  answer.  This was the theory at the time, but hours with no network and no answers since have
+  never brought it back, so it can't be the whole story.
+- **The dongle having only just come out.**  The EMS still had the Wi-Fi dongle as its network
+  connection.  Putting the dongle back and swapping it out again didn't recreate it.
+- **The evening's power events.**  The box had browned out repeatedly on the bench that day, and was
+  plugged into and unplugged from the DB9's supply several times while it was set up - an inrush or
+  a dip the EMS took as a fault on its dongle port is possible.
+- **The moment it began**: a 3kW grid charge with AlphaRTU2TCP restarting for an update.  Recreated
+  deliberately - no cut.
 
 **What stopped it.**  Connecting the inverter's LAN through AlphaRTU2TCP's bridge (with a crossover
 adapter) and letting it reach the cloud on 2026-12-17.  It then ran 11½ hours non-stop on DB9 power.
@@ -31,9 +40,10 @@ adapter) and letting it reach the cloud on 2026-12-17.  It then ran 11½ hours n
 | 2026-12-19 11:38 | Recreate night 1's moment: 3kW grid charge, then an over-the-air restart a minute in | One software restart, no power cut |
 | 2026-12-19 11:52 | Put the original Wi-Fi dongle back until the cloud stopped showing *Network Type Ethernet* (it showed *unknown*), then swap AlphaRTU2TCP back in with the bridge off | 3h32m+ with no cuts and every RS485 read answered; the test was stopped there |
 
-**Conclusion.**  Whatever the EMS did on the first night was a fault state it got into during that
-evening's setup - dongle just out, no network, repeated restarts and power experiments - not
-something it does to a dongle that never answers its AT polls.  Nothing in the firmware needed to
+**Conclusion.**  A fault condition the EMS got into on the first evening, most likely from that
+evening's mix of events above, not something it does to a dongle that never answers its AT polls.
+It has not happened since: by 2026-12-20 the box had run days on DB9 power, including every retest
+above and a full day afterwards with no unexplained restart.  Nothing in the firmware needed to
 change.  If you ever see `reset reason: power on` about every 75 seconds, get the inverter online
 through the bridge (that is what stopped it); if that isn't an option, power the box from USB or
 build the hold-up below.  No AT-command emulation was
