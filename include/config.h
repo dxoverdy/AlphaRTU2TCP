@@ -8,7 +8,7 @@ Credentials live in secrets.h (copy secrets.h.example).  GPIOs live in pins.h.
 #include <stdint.h>
 
 // Firmware version, shown on the display and in the boot log.
-#define FW_VERSION "v0.1.0"
+#define FW_VERSION "v1.0.0"
 
 // Network hostname and mDNS name for OTA updates (<DEVICE_NAME>.local).
 #define DEVICE_NAME "AlphaRTU2TCP"

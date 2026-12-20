@@ -18,7 +18,7 @@ Developed and tested on a **Storion SMILE-B3** (no Modbus TCP of its own).  Othe
 ---
 
 ## Contents
-[Choosing your setup](#choosing-your-setup) · [Parts](#parts) · [Power](#power) · [Wiring](#wiring) · [Connecting to the inverter](#connecting-to-the-inverter) · [Flashing](#flashing) · [Front panel](#front-panel) · [Web panel](#web-panel) · [Modbus TCP](#modbus-tcp) · [Home Assistant](#home-assistant) · [Dispatch: force charge, discharge and other modes](#dispatch-force-charge-discharge-and-other-modes) · [Inverter clock](#inverter-clock) · [Ethernet bridge and the cloud](#ethernet-bridge-and-the-cloud) · [Logs, updates and safe mode](#logs-updates-and-safe-mode) · [Restarting the inverter by hand](#restarting-the-inverter-by-hand) · [Troubleshooting](#troubleshooting)
+[Choosing your setup](#choosing-your-setup) · [Parts](#parts) · [Power](#power) · [Wiring](#wiring) · [Connecting to the inverter](#connecting-to-the-inverter) · [Flashing](#flashing) · [Front panel](#front-panel) · [Web panel](#web-panel) · [Modbus TCP](#modbus-tcp) · [Home Assistant](#home-assistant) · [Dispatch: force charge, discharge and other modes](#dispatch-force-charge-discharge-and-other-modes) · [Inverter clock](#inverter-clock) · [Ethernet bridge and the cloud](#ethernet-bridge-and-the-cloud) · [Logs, updates and safe mode](#logs-updates-and-safe-mode) · [Restarting the inverter by hand](#restarting-the-inverter-by-hand) · [Troubleshooting](#troubleshooting) · [Help wanted](#help-wanted-an-inverter-with-its-own-modbus-tcp)
 
 ---
 
@@ -329,6 +329,9 @@ From the SMILE-B3 manual (V08, section 3) - also on the panel under *AlphaRTU2TC
 | Ethernet "no Ethernet" | The W5500 didn't answer: SCK/MISO/MOSI/CS and 3.3V, or lower `W5500_SPI_MHZ` |
 | A Modbus TCP single write fails on another gateway | AlphaESS inverters may ignore function 06 - use 16 (AlphaRTU2TCP converts for you) |
 | OTA fails | Try the IP target (`esp32-ota-ip`); retry once - WiFi at the inverter can be patchy; `Authentication Failed` means a different `OTA_PASSWORD` |
+
+# Help wanted: an inverter with its own Modbus TCP
+AlphaRTU2TCP can relay to an inverter's own Modbus TCP server (*Connections → Modbus TCP → Auto*), but neither inverter it has been tested on has one - the SMILE-B3 and a SMILE 5 both answer only on RS485 - so that path has only been tested against a stand-in server.  If your AlphaESS inverter answers Modbus TCP on its LAN port and you can try it, please let me know how it went: open a GitHub issue, or email daniel@mydan.com.
 
 # Licence and thanks
 GPL-3.0, as Alpha2MQTT - see `LICENSE.txt`.  (c) Daniel Young.

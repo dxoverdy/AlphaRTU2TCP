@@ -15,7 +15,8 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - One of Dan's 38-pin boards has a faulty 3.3V supply: it brownout-resets as soon as WiFi starts,
   even with a ten-line WiFi sketch and nothing attached.  `reset reason: brownout` looping at
   `WiFi: connecting` with good USB power = suspect the board.
-- OTA tested by name (`esp32-ota`) and by IP (`esp32-ota-ip`, Dan's router reserves 192.168.1.145).
+- OTA tested by name (`esp32-ota`) and by IP (`esp32-ota-ip`, `upload_port` in platformio.ini).
+- Dan's own addresses and Home Assistant access are in the assistant's private notes, not this repo.
 - Remote log: `nc AlphaRTU2TCP.local 23` (src/NetLog.cpp) - history first, then live.  Keep nc's
   input open (an interactive terminal is fine): Arduino's `connected()` treats a half-closed socket
   as gone, so `nc ... < /dev/null` only gets the banner.
@@ -26,10 +27,8 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   docs/issues-encountered.md (diagram docs/holdup.svg).
 - Starts are counted in flash by cause (`Start #N since first flash: ...`) and repeated in the
   15-minute `Up ...` log line.
-- Home Assistant (Pi 192.168.1.125, HA 2026.11, Docker): package `packages/alphartu2tcp.yaml`
-  (= repo homeassistant/alphartu2tcp.yaml), Energy dashboard configured.  Access: SSH user
-  `claude` (key ~/.ssh/claude_pi_ed25519, write to config/packages only, no sudo) and a token in
-  the Mac Keychain (`home-assistant-pi-token`).  Modbus YAML sensors can't belong to a device.
+- Home Assistant: package `packages/alphartu2tcp.yaml` (= repo homeassistant/alphartu2tcp.yaml),
+  Energy dashboard configured.  Modbus YAML sensors can't belong to a device.
 - **2026-12-17, crossover in: cloud online, DB9 cycling stopped**, stable since (starts by cause
   logged).  No native Modbus TCP on the B3 (probed, no answer).  Dispatch survives a gateway
   restart.  125-register reads work.  Time-period minute registers found (0x085A-0x0861).
@@ -42,7 +41,7 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - RS485 robustness: one retry; drain the line after any failure (a late reply was once paired with
   the next request); circuit breaker after 3 failures with a 0x1000 health check (a B3 ignores
   registers it lacks - those mustn't trip it).
-- **Web panel** (2026-12-19, `src/WebPanel.cpp`): http://192.168.1.145/ (basic auth `admin` + the OTA
+- **Web panel** (2026-12-19, `src/WebPanel.cpp`): http://<box>/ (basic auth `admin` + the OTA
   password from secrets.h - read it into a shell variable, never print it).  An assistant can drive
   it too: `/api/status`, `/api/settings` (GET/POST, e.g. `ethernet=0` + `/api/restart` for tests
   instead of asking Dan to use the keys), `/api/key?k=` to walk the real menus, `/api/screen` to
@@ -147,6 +146,7 @@ hourly (Energy dashboard) figures stay right.  Check the hourly sums after the n
 Panel screenshots/GIF: `tools/panel-sim/build.sh` (compiles the real Ui.cpp on the Mac).
 
 ## Next ideas
-- Alerts page on the panel (system/battery/inverter fault registers) like a SMILE 5's display.
 - Gateway: coalesce adjacent client reads; measure real throughput with HA polling.
 - Proper unit tests as above.
+- Keep RS485 alive through a broadband outage by briefly dropping the inverter's link (README, Ethernet
+  bridge section) - needs a longer internet-off test first.
