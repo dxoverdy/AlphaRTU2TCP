@@ -114,6 +114,7 @@ Both boards use the same GPIOs (`include/pins.h`); only where the pins sit diffe
 3. Review `include/config.h` (device name, defaults for the connection settings, cache, clock time zone).
 4. **First flash over USB** (inverter power disconnected): the `esp32` environment → Upload, or `pio run -e esp32 -t upload`, then `pio device monitor` (115200 baud).
 5. **Afterwards, over WiFi:** `pio run -e esp32-ota -t upload` sends it to `AlphaRTU2TCP.local` using your OTA password.  If `.local` names don't work on your network, reserve an IP address for the device in your router, set it as `upload_port` under `[env:esp32-ota-ip]` in `platformio.ini`, and use `pio run -e esp32-ota-ip -t upload`.
+6. **Or through the web panel:** *Firmware update* on the page, or from a command line `curl -u admin:PASSWORD -F firmware=@.pio/build/esp32/firmware.bin http://AlphaRTU2TCP.local/api/update` - plain HTTP, so it also works through an SSH tunnel or a VPN when you're not at home.  Keep the box itself off the internet: its web panel and OTA aren't built to face it, and Modbus TCP has no password at all.
 
 # Front panel
 ![A tour of the front panel: status pages, force charge with its confirm screen, time of use, faults, clock sync, connections and the grid code](docs/panel/tour.gif)
@@ -157,6 +158,15 @@ The panel is for **managing** the inverter, not just reading numbers.  The scree
 - **Clock**: the inverter's clock beside internet time, live, and how far apart they are; SET sets the inverter's clock.  *Auto sync*: off, or every 1, 6, 12 or 24 hours.  *Time zone*: the place whose local time the inverter keeps (see [Inverter clock](#inverter-clock)).
 - **System setup**: AC-coupled PV size, DC PV size (hybrids), max feed-in %.  *Advanced* (behind a warning): system mode AC/DC/hybrid, meter/CT type, grid and PV CT ratios, battery-ready.  Each is written on its own (never as a block - the block also holds the Modbus address) and read back.
 - **Inverter LAN**: the inverter's own network settings as it reports them (DHCP or static, IP, mask, gateway).  *Use DHCP* in one step - handy when an installer left a static address - or set a static address (it must be in 192.168.50.x for the bridge).  On a SMILE-B3 the change is accepted but doesn't take effect while it's running - expect it at the inverter's next restart.
+- **WiFi** - change networks without reflashing (a new router, say):
+  - *Status*: the network in use (*saved* or *built-in*), IP address, signal and device name.
+  - *Name*: the device name - its hostname and `<name>.local` address, so several boxes can share a network.  Letters, digits and `-`.
+  - *Network*: scans and lists the networks in range (strongest first), or *Type a name...* for a hidden one.  Choosing a secured network asks for its password straight away.
+  - *Password*: shows only *unchanged* / *new* / *none*.
+  - *Connect* tries the new details.  If they don't connect within 25 seconds it goes back to the network it was on; nothing is saved until a network has actually been joined.
+  - *Clear* forgets the saved network and name: back to `DEVICE_NAME` on the network built in from `secrets.h`.
+  - Text is entered with the keys: UP/DOWN change the character under the cursor (hold to go faster), LEFT/RIGHT move, MID deletes, SET keeps, BACK cancels.
+  - **The built-in network is a permanent fallback**: if a saved network is unreachable for 2 minutes, the box also tries the one it was built with, taking turns, so a mistake can't strand it.
 - **Connections**:
   - *Ethernet bridge* on/off - whether the W5500 runs at all.  Off: the inverter's LAN port sees no link, exactly as if nothing were plugged in.
   - *Inverter cloud* on/off (live) - with the bridge on, whether the inverter's traffic is routed on to the internet.  Off: it keeps its link, address and DNS but can't get out.  **Turning it off shows a warning** - a SMILE-B3 stops answering RS485 about 7 minutes after losing the internet (see [Power](#power)).
@@ -198,6 +208,11 @@ The same front panel in a browser: open **http://AlphaRTU2TCP.local/** (or its I
 | `GET /api/timezones` | The time zone names `timeZone` accepts |
 | `POST /api/settings` (model) | `inverterModel` (`smile-b3`, `smile5`, `other`); one multiplier: `scale.<name>=0.1` with `<name>` one of `batterySoc`, `cellVolts`, `cellTemp`, `inverterTemp`, `reserveStopSoc`, `dispatchSoc` and a value of 0.001, 0.01, 0.1, 0.4, 1 or 10 (switches to `other`).  `GET` shows the model and the `multipliers` in use |
 | `POST /api/restart` | Restart AlphaRTU2TCP |
+| `GET /api/wifi` | The device name, the network in use (`builtIn` or `saved`), connection, IP, signal, and the last *Connect* result (`join`: `trying`, `joined`, `failed`) |
+| `GET /api/wifi/scan` | The networks in range: `ssid`, `rssi`, `open` |
+| `POST /api/wifi/connect` | `ssid`, `password` (leave it out to keep the current one on the same network), `deviceName` (optional).  Tried as on the panel: saved only if it connects, otherwise back to the network in use within 25 seconds |
+| `POST /api/wifi/clear` | Forget the saved network and name (back to the built-in network and `DEVICE_NAME`) |
+| `POST /api/update` | Install firmware: a multipart upload, field `firmware`, of `.pio/build/esp32/firmware.bin`.  The box restarts when it's done |
 | `POST /api/key?k=...` | Press a key: `up`, `down`, `left`, `right`, `mid`, `set`, `back` |
 | `GET /api/screen` | The screen as 1024 bytes (128x64, one bit per pixel, 8-pixel-high strips like the SSD1306's memory) |
 

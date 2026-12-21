@@ -132,8 +132,8 @@ namespace
 	// ==========================================================================================
 	// Screen stack
 	// ==========================================================================================
-	enum class Kind : uint8_t { status, menu, edit, confirm, result, page };
-	enum class PageId : uint8_t { none, activeDispatch, faults, clock, help };
+	enum class Kind : uint8_t { status, menu, edit, confirm, result, page, text };
+	enum class PageId : uint8_t { none, activeDispatch, faults, clock, help, wifiStatus, wifiJoin };
 
 	struct Menu;
 
@@ -1765,6 +1765,292 @@ namespace
 	}
 
 	// ==========================================================================================
+	// Text editor: UP/DOWN change the character under the cursor (hold to go faster), LEFT/RIGHT
+	// move, MID deletes, SET keeps, BACK cancels.  Past the end, UP/DOWN add a character.
+	// ==========================================================================================
+	const char TEXT_ANY[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+	const char TEXT_HOSTNAME[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+
+	struct TextEditor
+	{
+		char title[COLS + 1] = "";
+		char text[65] = "";
+		uint8_t max = 0;
+		uint8_t cursor = 0;
+		const char* chars = TEXT_ANY;
+		void (*done)() = nullptr;
+	};
+	TextEditor textEd;
+
+	void openText(const char* title, const char* initial, uint8_t max, const char* chars, void (*done)())
+	{
+		textEd = TextEditor();
+		strlcpy(textEd.title, title, sizeof(textEd.title));
+		textEd.max = max < sizeof(textEd.text) - 1 ? max : sizeof(textEd.text) - 1;
+		strlcpy(textEd.text, initial, textEd.max + 1);
+		textEd.cursor = static_cast<uint8_t>(strlen(textEd.text));
+		textEd.chars = chars;
+		textEd.done = done;
+		Frame f;
+		f.kind = Kind::text;
+		push(f);
+	}
+
+	void textAdjust(int direction, uint32_t heldMs)
+	{
+		const size_t len = strlen(textEd.text);
+		const int n = static_cast<int>(strlen(textEd.chars));
+		if (textEd.cursor >= len)
+		{
+			if (len >= textEd.max) return;
+			textEd.text[len] = textEd.chars[direction > 0 ? 0 : n - 1];		// A new character
+			textEd.text[len + 1] = '\0';
+			return;
+		}
+		const char* at = strchr(textEd.chars, textEd.text[textEd.cursor]);
+		int index = at ? static_cast<int>(at - textEd.chars) : 0;
+		const int step = heldMs >= 3000 ? 10 : heldMs >= 1200 ? 3 : 1;
+		index = ((index + direction * step) % n + n) % n;
+		textEd.text[textEd.cursor] = textEd.chars[index];
+	}
+
+	void textKey(const KeyEvent& e)
+	{
+		const size_t len = strlen(textEd.text);
+		if (e.key == Key::up) textAdjust(+1, e.heldMs);
+		else if (e.key == Key::down) textAdjust(-1, e.heldMs);
+		else if (e.key == Key::left) { if (textEd.cursor > 0) textEd.cursor--; }
+		else if (e.key == Key::right) { if (textEd.cursor < len && textEd.cursor < textEd.max) textEd.cursor++; }
+		else if (e.repeat) return;
+		else if (e.key == Key::mid)
+		{
+			if (textEd.cursor < len) memmove(&textEd.text[textEd.cursor], &textEd.text[textEd.cursor + 1], len - textEd.cursor);
+			else if (len > 0) { textEd.text[len - 1] = '\0'; textEd.cursor--; }
+		}
+		else if (e.key == Key::set && textEd.done) textEd.done();
+		else if (e.key == Key::back) pop();
+	}
+
+	void drawText()
+	{
+		const size_t len = strlen(textEd.text);
+		const uint8_t width = COLS;
+		const uint8_t first = textEd.cursor >= width ? textEd.cursor - width + 1 : 0;
+		const int16_t y = ROW_Y[0];
+		for (uint8_t col = 0; col < width && first + col <= len; col++)
+		{
+			const uint8_t i = first + col;
+			const char c = i < len ? textEd.text[i] : '_';
+			const int16_t x = col * 6;
+			if (i == textEd.cursor)
+			{
+				g().fillRect(x, y - 1, 6, 10, SH110X_WHITE);
+				g().setTextColor(SH110X_BLACK);
+			}
+			g().setCursor(x, y);
+			g().print(c);
+			g().setTextColor(SH110X_WHITE);
+		}
+		char count[12];
+		snprintf(count, sizeof(count), "%u/%u", static_cast<unsigned>(len), textEd.max);
+		drawRow(2, "UP/DN char L/R move");
+		drawRow(3, "MID delete", count);
+		drawFooter("SET keep  BACK cancel");
+	}
+
+	// ==========================================================================================
+	// WiFi: device name, network and password are edited here, then Connect tries them and goes
+	// back to the network in use if they don't work.  Clear forgets the saved network and name.
+	// ==========================================================================================
+	char wifiName[sizeof(Settings::deviceName)] = "";
+	char wifiNet[net::SSID_SIZE] = "";
+	char wifiPass[net::PASSWORD_SIZE] = "";
+	bool wifiPassEdited = false;
+
+	void wifiLoad()
+	{
+		strlcpy(wifiName, net::hostname(), sizeof(wifiName));
+		strlcpy(wifiNet, net::ssid(), sizeof(wifiNet));
+		wifiPass[0] = '\0';
+		wifiPassEdited = false;
+	}
+
+	enum WifiIndex : uint8_t { WIFI_STATUS, WIFI_NAME, WIFI_NET, WIFI_PASS };
+
+	void wifiValue(uint8_t which, char* out, size_t size)
+	{
+		switch (which)
+		{
+		case WIFI_STATUS: snprintf(out, size, "%s", net::wifiConnected() ? "connected" : "down"); break;
+		case WIFI_NAME: snprintf(out, size, "%s", wifiName); break;
+		case WIFI_NET: snprintf(out, size, "%s", wifiNet); break;
+		case WIFI_PASS:
+			snprintf(out, size, "%s", !wifiPassEdited ? (strcmp(wifiNet, net::ssid()) == 0 ? "unchanged" : "not set")
+										: wifiPass[0] ? "new" : "none");
+			break;
+		}
+	}
+
+	void wifiNameEdited()
+	{
+		if (!settings::validDeviceName(textEd.text))
+		{
+			pop();
+			showResult("Device name", "Letters, digits and", "- only, not at the", "start or end");
+			return;
+		}
+		strlcpy(wifiName, textEd.text, sizeof(wifiName));
+		pop();
+	}
+
+	void wifiPassDone()
+	{
+		strlcpy(wifiPass, textEd.text, sizeof(wifiPass));
+		wifiPassEdited = true;
+		pop();
+	}
+
+	void openWifiPass(uint8_t)
+	{
+		openText("WiFi password", wifiPassEdited ? wifiPass : "", net::PASSWORD_SIZE - 1, TEXT_ANY, wifiPassDone);
+	}
+
+	// A network was chosen: a different, secured network needs its password next.
+	void wifiNetChosen(const char* ssid, bool open)
+	{
+		const bool changed = strcmp(ssid, wifiNet) != 0;
+		strlcpy(wifiNet, ssid, sizeof(wifiNet));
+		if (changed)
+		{
+			wifiPass[0] = '\0';
+			wifiPassEdited = open;		// An open network needs no password
+			if (!open) openWifiPass(0);
+		}
+	}
+
+	void wifiSsidTyped()
+	{
+		char typed[net::SSID_SIZE];
+		strlcpy(typed, textEd.text, sizeof(typed));
+		pop();		// The text editor
+		pop();		// The network list
+		if (typed[0]) wifiNetChosen(typed, false);
+	}
+
+	constexpr uint8_t WIFI_SCAN_MAX = 12;
+	net::Network wifiFound[WIFI_SCAN_MAX];
+	Item wifiScanItems[WIFI_SCAN_MAX + 1];
+	Menu wifiScanMenu = { "Networks", wifiScanItems, 0, nullptr, nullptr };
+
+	void wifiScanValue(uint8_t i, char* out, size_t size)
+	{
+		snprintf(out, size, "%s%d", wifiFound[i].open ? "open " : "", wifiFound[i].rssi);
+	}
+
+	void wifiScanPicked(uint8_t i)
+	{
+		if (i >= wifiScanMenu.count - 1)
+		{
+			openText("Network name", "", net::SSID_SIZE - 1, TEXT_ANY, wifiSsidTyped);
+			return;
+		}
+		pop();		// The list
+		wifiNetChosen(wifiFound[i].ssid, wifiFound[i].open);
+	}
+
+	void openWifiScan(uint8_t)
+	{
+		showBusy("WiFi", "Looking for networks");
+		const uint8_t n = net::scan(wifiFound, WIFI_SCAN_MAX);
+		for (uint8_t i = 0; i < n; i++) wifiScanItems[i] = { wifiFound[i].ssid, wifiScanPicked, i, wifiScanValue };
+		wifiScanItems[n] = { "Type a name...", wifiScanPicked, n, nullptr };
+		wifiScanMenu.count = n + 1;
+		discardKeys();
+		openMenu(&wifiScanMenu);
+	}
+
+	void openWifiName(uint8_t)
+	{
+		openText("Device name", wifiName, sizeof(wifiName) - 1, TEXT_HOSTNAME, wifiNameEdited);
+	}
+
+	void wifiConnectConfirmed()
+	{
+		pop();
+		net::join(wifiName, wifiNet, wifiPassEdited ? wifiPass : nullptr);
+		openPage(PageId::wifiJoin);
+	}
+
+	void openWifiConnect(uint8_t)
+	{
+		char l0[48], l1[48], l2[48];		// askConfirm cuts them to the screen width
+		snprintf(l0, sizeof(l0), "Join %s", wifiNet);
+		snprintf(l1, sizeof(l1), "as %s?", wifiName);
+		snprintf(l2, sizeof(l2), "Else back to %s", net::ssid());
+		askConfirm("Connect", wifiConnectConfirmed, l0, l1, l2);
+	}
+
+	void wifiClearConfirmed()
+	{
+		pop();
+		net::forget();
+		wifiLoad();
+		showResult("WiFi cleared", "Back to the built-in", net::ssid(), net::hostname());
+	}
+
+	void openWifiClear(uint8_t)
+	{
+		askConfirm("Clear WiFi", wifiClearConfirmed, "Forget the saved", "network and name?", "Back to built-in");
+	}
+
+	void openWifiStatus(uint8_t) { openPage(PageId::wifiStatus); }
+
+	void drawWifiStatus()
+	{
+		char right[COLS + 1];
+		drawRow(0, net::ssid(), net::onBuiltIn() ? "built-in" : "saved");
+		if (net::wifiConnected())
+		{
+			drawRow(1, "IP", WiFi.localIP().toString().c_str());
+			snprintf(right, sizeof(right), "%ddBm", WiFi.RSSI());
+			drawRow(2, "Signal", right);
+		}
+		else
+		{
+			drawRow(1, "Not connected");
+		}
+		drawRow(3, "Name", net::hostname());
+	}
+
+	void drawWifiJoin()
+	{
+		char line[COLS + 1];
+		switch (net::joinState())
+		{
+		case net::Join::trying:
+			snprintf(line, sizeof(line), "Joining %s", net::joinSsid());
+			drawRow(0, line);
+			snprintf(line, sizeof(line), "%lus...", static_cast<unsigned long>(net::joinSeconds()));
+			drawRow(1, line);
+			break;
+		case net::Join::joined:
+			snprintf(line, sizeof(line), "Joined %s", net::joinSsid());
+			drawRow(0, line);
+			drawRow(1, "IP", net::wifiConnected() ? WiFi.localIP().toString().c_str() : "...");
+			drawRow(2, "Saved");
+			break;
+		case net::Join::failed:
+			snprintf(line, sizeof(line), "Couldn't join %s", net::joinSsid());
+			drawRow(0, line);
+			snprintf(line, sizeof(line), "Back to %s", net::ssid());
+			drawRow(1, line);
+			break;
+		default: break;
+		}
+		drawFooter("BACK done");
+	}
+
+	// ==========================================================================================
 	// Menu tables
 	// ==========================================================================================
 
@@ -1776,6 +2062,7 @@ namespace
 		{ "System setup", openSub, 5, nullptr },
 		{ "Inverter LAN", openSub, 7, nullptr },
 		{ "Connections", openSub, 9, nullptr },
+		{ "WiFi", openSub, 11, nullptr },
 		{ "Grid code", openSub, 8, nullptr },
 		{ "AlphaRTU2TCP", openSub, 3, nullptr },
 	};
@@ -1880,11 +2167,21 @@ namespace
 	};
 	const Menu SCALE_MENU = { "Multipliers", SCALE_ITEMS, sizeof(SCALE_ITEMS) / sizeof(SCALE_ITEMS[0]), nullptr, nullptr };
 
+	const Item WIFI_ITEMS[] = {
+		{ "Status", openWifiStatus, WIFI_STATUS, wifiValue },
+		{ "Name", openWifiName, WIFI_NAME, wifiValue },
+		{ "Network", openWifiScan, WIFI_NET, wifiValue },
+		{ "Password", openWifiPass, WIFI_PASS, wifiValue },
+		{ "Connect", openWifiConnect, 0, nullptr },
+		{ "Clear", openWifiClear, 0, nullptr },
+	};
+	const Menu WIFI_MENU = { "WiFi", WIFI_ITEMS, sizeof(WIFI_ITEMS) / sizeof(WIFI_ITEMS[0]), wifiLoad, nullptr };
+
 	void openSub(uint8_t which)
 	{
 		static const Menu* const SUBS[] = { &DISPATCH_MENU, &TOU_MENU, &CLOCK_MENU, &DEVICE_MENU, &OTHER_MODES_MENU,
 											&SYSTEM_MENU, &ADVANCED_MENU, &NETWORK_MENU, &GRID_MENU, &CONN_MENU,
-											&SCALE_MENU };
+											&SCALE_MENU, &WIFI_MENU };
 		openMenu(SUBS[which]);
 	}
 
@@ -1963,6 +2260,10 @@ namespace
 			else if (isSelect(e.key) && editor.done) editor.done();
 			break;
 
+		case Kind::text:
+			textKey(e);
+			break;
+
 		case Kind::confirm:
 			if (e.repeat) break;
 			if (isSelect(e.key) && confirmYes) confirmYes();
@@ -1981,7 +2282,11 @@ namespace
 				if (count > ROWS && f.top < count - ROWS) f.top++;
 			}
 			else if (e.repeat) break;
-			else if (isBack(e.key)) pop();
+			else if (isBack(e.key))
+			{
+				if (f.page == PageId::wifiJoin) wifiLoad();		// Show what is in use now
+				pop();
+			}
 			else if (isSelect(e.key))
 			{
 				if (f.page == PageId::clock) clockSync();
@@ -2028,6 +2333,10 @@ namespace
 			drawHeader(editor.title);
 			drawEditor();
 			break;
+		case Kind::text:
+			drawHeader(textEd.title);
+			drawText();
+			break;
 		case Kind::confirm:
 			drawHeader(confirmTitle);
 			for (uint8_t i = 0; i < 4; i++) drawRow(i, confirmLines[i]);
@@ -2051,6 +2360,8 @@ namespace
 			}
 			case PageId::clock: drawHeader("Clock"); drawClock(); break;
 			case PageId::help: drawHeader(textPageTitle); drawScrolling(textPage, textPageCount, f.top); break;
+			case PageId::wifiStatus: drawHeader("WiFi"); drawWifiStatus(); break;
+			case PageId::wifiJoin: drawHeader("Connect"); drawWifiJoin(); break;
 			default: break;
 			}
 			break;

@@ -316,4 +316,21 @@ namespace net
 	void serviceOta() {}
 	bool wifiConnected() { return true; }
 	bool otaInProgress() { return false; }
+	const char* hostname() { return "AlphaRTU2TCP"; }
+	const char* ssid() { return "HomeWiFi"; }
+	const char* builtInSsid() { return "HomeWiFi"; }
+	bool onBuiltIn() { return true; }
+	bool hasSaved() { return false; }
+	uint8_t scan(Network* out, uint8_t max)
+	{
+		const Network list[] = { { "HomeWiFi", -48, false }, { "HomeWiFi-5G", -61, false }, { "Neighbours", -80, false } };
+		uint8_t n = 0;
+		for (; n < max && n < 3; n++) out[n] = list[n];
+		return n;
+	}
+	void join(const char*, const char*, const char*) {}
+	Join joinState() { return Join::none; }
+	uint32_t joinSeconds() { return 0; }
+	const char* joinSsid() { return ""; }
+	void forget() {}
 }

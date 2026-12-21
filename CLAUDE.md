@@ -38,6 +38,13 @@ the background a developer (or AI assistant) needs that the README doesn't cover
 - **Inverter's own Modbus TCP is RELAYED by the bus** (AlphaBus: RS485 or TCP to 192.168.50.x:502),
   not NAT port-forwarded - works with the cloud off; panel/dispatch/clock go the same way.  Tested
   against a stand-in server only (no real native-TCP inverter yet).
+- **WiFi from the panel** (2026-12-21, `src/Net.cpp`): name/network/password saved in NVS only after a
+  successful join (25s trial, else back to the network in use); the secrets.h network stays a permanent
+  fallback (taken in turns after 2 minutes down), so a bad entry can't strand the box.  Clear = back to
+  DEVICE_NAME on the built-in network.  Live rename uses mdns_hostname_set (ending and restarting OTA's
+  mDNS didn't announce the new name).  Tested: wrong password -> back in 29s; rename live and across a
+  restart; clear; scan.  Not yet tested: a saved network that disappears (the take-turns path).
+- **Web firmware upload** `/api/update` (multipart `firmware`): 1.26MB in 12s; bad login 401.
 - RS485 robustness: one retry; drain the line after any failure (a late reply was once paired with
   the next request); circuit breaker after 3 failures with a 0x1000 health check (a B3 ignores
   registers it lacks - those mustn't trip it).

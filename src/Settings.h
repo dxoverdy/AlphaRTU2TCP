@@ -24,6 +24,12 @@ struct Settings
 	uint8_t inverterModel = scaling::MODEL_SMILE_B3;	// scaling::Model - picks the register multipliers
 	uint8_t scales[scaling::REG_COUNT] = {};	// Multiplier (index into scaling::FACTOR_TEXTS) per register, for Other
 
+	// WiFi, set from the panel or web panel (Net.cpp).  An empty SSID means the network built in
+	// from secrets.h.  Only written once a new network has been joined successfully.
+	char deviceName[32] = DEVICE_NAME;	// Hostname / mDNS name / OTA name
+	char wifiSsid[33] = "";
+	char wifiPassword[65] = "";
+
 	// Connections (defaults from config.h).  Ethernet and Modbus TCP mode apply after a restart;
 	// cloud and writes apply straight away.
 	bool ethernet = ENABLE_ETHERNET_BRIDGE;		// Run the W5500 bridge at all
@@ -40,4 +46,5 @@ namespace settings
 	void begin();
 	Settings& get();
 	void save();		// Validates, then writes anything that changed
+	bool validDeviceName(const char* name);	// Usable as a hostname
 }

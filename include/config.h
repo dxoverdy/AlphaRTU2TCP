@@ -10,7 +10,8 @@ Credentials live in secrets.h (copy secrets.h.example).  GPIOs live in pins.h.
 // Firmware version, shown on the display and in the boot log.
 #define FW_VERSION "v1.0.0"
 
-// Network hostname and mDNS name for OTA updates (<DEVICE_NAME>.local).
+// Default device name: hostname and mDNS name (<name>.local) for OTA and the web panel.  It can be
+// changed on the panel (WiFi -> Name) or the web panel; WiFi -> Clear puts it back to this.
 #define DEVICE_NAME "AlphaRTU2TCP"
 
 // ---------------------------------------------------------------------------------------------
