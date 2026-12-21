@@ -11,7 +11,7 @@
 
 namespace
 {
-	constexpr uint32_t KNOWN_BAUD_RATES[] = { 9600, 115200, 19200, 57600, 38400, 14400, 4800 };
+	constexpr uint32_t KNOWN_BAUD_RATES[] = { 9600, 115200, 256000, 19200, 57600, 38400, 14400, 4800 };	// 0x0810 offers 9600/115200/256000
 	constexpr size_t KNOWN_BAUD_RATE_COUNT = sizeof(KNOWN_BAUD_RATES) / sizeof(KNOWN_BAUD_RATES[0]);
 	constexpr uint32_t BAUD_ATTEMPT_INTERVAL_MS = 2000;		// Keeps the panel responsive with no inverter
 	constexpr uint32_t SNAPSHOT_INTERVAL_MS = 5000;

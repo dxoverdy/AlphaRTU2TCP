@@ -79,7 +79,9 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   its port 502 got no answer, three times.  A SMILE-B3 needs a gateway.
 - **Reads of up to 125 registers work** (the Modbus maximum): 125 registers in ~306ms, so about
   2.4ms per register plus ~10ms per request.  Read in large blocks.
-- **The system clock** (0x0740-0x0742) reads 0 one register at a time; read all three together:
+- **The system clock** (0x0740-0x0742): read all three together so they're from the same moment
+  (single-register reads return data too - the raw replies in the table below show `1a 0c` etc.;
+  an earlier note here said they read 0, which was a decoding slip):
   `1A0C 1112 0521` = 26-12-17 18:05:33 (one byte each: YY MM, DD HH, mm ss).  It was 4m08s slow.
 - **Time-period minutes exist** after the V1.23 list ends, and match AlphaCloud exactly:
 
@@ -148,7 +150,8 @@ This confirms the Alpha2MQTT README's note that requests above the system's capa
   only apply them when the EMS restarts.  Set back to DHCP (accepted) straight after.
 - **The battery won't discharge below the backup reserve** (0x0850, 11% here) in any dispatch
   mode: modes 3, 4 and 5 left it idle at 10.4%.
-- **Registers outside the list answer too** (0x0200 returned a value) rather than with an exception.
+- **Registers outside the list answer too** (0x0200 returned a value) rather than with an exception,
+  within the inverter's own range; far outside it (0xFFFD/0xFFFE) there's no answer at all.
 - **A dispatch survives a gateway restart**: a 240s, 3000W charge kept charging while
   AlphaRTU2TCP restarted 60s in, and ended on the inverter's own timer at 241s.
 - **The DB9 dongle port was power-cycled by the EMS** (~75s on, 5-8s off) on the first evening,
@@ -342,9 +345,9 @@ system was at 10% SOC, idle, at night.
 | `0640` | INVERTER_INFO_R_MASTER_SOFTWARE_VERSION_1 | `55 03 06 40 00 05` | `55 03 0a 56 31 32 2e 30 32 00 00 00 00` | V12.02 |  |
 | `0645` | INVERTER_INFO_R_SLAVE_SOFTWARE_VERSION_1 | `55 03 06 45 00 05` | `55 03 0a 56 30 31 2e 30 35 00 00 00 00` | V01.05 |  |
 | `064A` | INVERTER_INFO_R_SERIAL_NUMBER_1 | `55 03 06 4a 00 0a` | `00 9f 00 00 00 17 55 03 14 41  … (redacted)` | (redacted) | ASCII inverter serial - redacted |
-| `0740` | SYSTEM_INFO_RW_SYSTEM_TIME_YEAR_MONTH | `55 03 07 40 00 01` | `55 03 02 1a 0c` | 0 xYYMM | read 0 one register at a time - read 0x0740-0x0742 together (works - see More findings) |
-| `0741` | SYSTEM_INFO_RW_SYSTEM_TIME_DAY_HOUR | `55 03 07 41 00 01` | `55 03 02 10 15` | 0 xDDHH |  |
-| `0742` | SYSTEM_INFO_RW_SYSTEM_TIME_MINUTE_SECOND | `55 03 07 42 00 01` | `55 03 02 07 06` | 0 xmmss |  |
+| `0740` | SYSTEM_INFO_RW_SYSTEM_TIME_YEAR_MONTH | `55 03 07 40 00 01` | `55 03 02 1a 0c` | 0x1A0C (26-12) | read 0x0740-0x0742 together for one consistent time (see More findings) |
+| `0741` | SYSTEM_INFO_RW_SYSTEM_TIME_DAY_HOUR | `55 03 07 41 00 01` | `55 03 02 10 15` | 0x1015 (16th, 21h) |  |
+| `0742` | SYSTEM_INFO_RW_SYSTEM_TIME_MINUTE_SECOND | `55 03 07 42 00 01` | `55 03 02 07 06` | 0x0706 (07:06) |  |
 | `0743` | SYSTEM_INFO_R_EMS_SN_BYTE_1_2 | `55 03 07 43 00 01` | `00 a3 00 00 00 05 55 03 02 41  … (redacted)` | (redacted) | 8 registers of ASCII (EMS serial) - redacted |
 | `074B` | SYSTEM_INFO_R_EMS_VERSION_HIGH | `55 03 07 4b 00 01` | `55 03 02 00 01` | 1 |  |
 | `074C` | SYSTEM_INFO_R_EMS_VERSION_MIDDLE | `55 03 07 4c 00 01` | `55 03 02 00 03` | 3 |  |

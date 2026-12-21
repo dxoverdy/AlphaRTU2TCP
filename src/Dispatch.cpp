@@ -69,9 +69,26 @@ namespace dispatch
 		return finish(bus::writeMultiple(alpha::DISPATCH_START, block, alpha::DISPATCH_BLOCK_COUNT));
 	}
 
+	// One register is enough: a SMILE-B3 then parks the rest of the block itself (tested 2026-12-21:
+	// 0x0880 = 0 at 20s into a 60s charge, block back to 0,0,32000,0,32000,0,0,0,0 and the battery idle
+	// within 11s).  Then check it took - read 0x0880 again 2s later before calling it a failure.
 	Result stop()
 	{
 		const uint16_t off[] = { 0 };
-		return finish(bus::writeMultiple(alpha::DISPATCH_START, off, 1));
+		Result result = finish(bus::writeMultiple(alpha::DISPATCH_START, off, 1));
+		if (!result.ok) return result;
+		bool readOk = false;
+		for (uint8_t attempt = 0; attempt < 2; attempt++)
+		{
+			if (attempt) delay(2000);
+			uint16_t status = 0;
+			const bool got = bus::read(alpha::DISPATCH_START, 1, &status, false) == ModbusResult::ok;
+			if (got && status == 0) return result;
+			readOk = readOk || got;
+		}
+		LOGF("Dispatch: stop written, but 0x0880 %s", readOk ? "still reads 1" : "couldn't be read back");
+		result.ok = false;
+		result.reason = readOk ? "still on" : "no read-back";
+		return result;
 	}
 }

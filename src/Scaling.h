@@ -41,6 +41,15 @@ namespace scaling
 	uint8_t factorIndex(uint8_t reg);			// In use now: the model's preset, or the Other setting
 	float factor(uint8_t reg);					// = factorValue(factorIndex(reg))
 
+	// Command gap: the least time between RS485 commands.  AlphaESS's V1.23 document asks for > 300ms;
+	// a SMILE-B3 never needed it (0, tested), the SMILE 5 preset follows the document (300, not measured).
+	constexpr uint8_t GAP_COUNT = 5;
+	extern const uint16_t GAP_CHOICES[GAP_COUNT];	// 0, 100, 200, 300, 500 ms
+	uint8_t gapPresetIndex(uint8_t model);		// Index into GAP_CHOICES; Other -> the SMILE-B3 preset
+	uint8_t gapIndex();							// In use now
+	uint16_t commandGapMs();					// = GAP_CHOICES[gapIndex()]
+	void setGap(uint8_t index);					// Not saved; switches to Other first if needed
+
 	// Change the model in the settings (not saved).  Choosing Other copies the current model's
 	// multipliers first, so only the odd one needs changing.
 	void selectModel(uint8_t model);

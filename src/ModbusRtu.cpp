@@ -56,14 +56,24 @@ const char* modbusResultShort(ModbusResult r)
 	return "?";
 }
 
-ModbusRtu::ModbusRtu() : _serial(RS485_UART_NUM)
+ModbusRtu::ModbusRtu() : _serial(RS485_UART_NUM), _minIntervalMs(RS485_MIN_COMMAND_INTERVAL_MS)
 {
+}
+
+namespace
+{
+	// Modbus RTU's 3.5-character frame gap (11 bits a character); a fixed 1.75ms above 19200 baud.
+	uint32_t frameGapMicros(uint32_t baud)
+	{
+		return baud > 19200 ? 1750 : 38500000UL / baud;
+	}
 }
 
 void ModbusRtu::begin(uint32_t baudRate, uint8_t slaveId)
 {
 	_slaveId = slaveId;
 	_baudRate = baudRate;
+	_t35us = frameGapMicros(_baudRate);
 	pinMode(PIN_RS485_DE_RE, OUTPUT);
 	digitalWrite(PIN_RS485_DE_RE, LOW);
 	_serial.begin(_baudRate, SERIAL_8N1, PIN_RS485_RX, PIN_RS485_TX);
@@ -73,6 +83,7 @@ void ModbusRtu::setBaudRate(uint32_t baudRate)
 {
 	_serial.flush();
 	_baudRate = baudRate;
+	_t35us = frameGapMicros(_baudRate);
 	_serial.updateBaudRate(_baudRate);
 }
 
@@ -114,6 +125,7 @@ ModbusResult ModbusRtu::failAndDrain(ModbusResult r)
 			_serial.read();
 			drained++;
 			lastByte = millis();
+			_lastRxMicros = micros();
 		}
 		else
 		{
@@ -183,7 +195,7 @@ ModbusResult ModbusRtu::transact(const uint8_t* request, size_t requestLength, u
 	}
 
 	// Optional pacing between commands (AlphaESS V1.23: "Befehlsintervall > 300 ms").
-	while (RS485_MIN_COMMAND_INTERVAL_MS && millis() - _lastFinished < RS485_MIN_COMMAND_INTERVAL_MS)
+	while (_minIntervalMs && millis() - _lastFinished < _minIntervalMs)
 	{
 		delay(1);
 	}
@@ -196,9 +208,28 @@ ModbusResult ModbusRtu::transact(const uint8_t* request, size_t requestLength, u
 	frame[requestLength + 2] = crc >> 8;
 	const size_t frameLength = requestLength + 3;
 
+	// Frame gap: the line must have been quiet for 3.5 characters, so we never talk over the end of a
+	// (late) reply.  Anything arriving meanwhile is stale and thrown away; give up waiting after 300ms.
+	size_t stale = 0;
+	const uint32_t gapStart = millis();
+	while (micros() - _lastRxMicros < _t35us || _serial.available())
+	{
+		if (millis() - gapStart >= 300) break;
+		if (_serial.available())
+		{
+			_serial.read();
+			_lastRxMicros = micros();
+			stale++;
+		}
+	}
 	while (_serial.available())
 	{
-		_serial.read();		// Discard anything stale
+		_serial.read();
+		stale++;
+	}
+	if (stale)
+	{
+		LOGF("RTU: discarded %u stale byte%s before sending", static_cast<unsigned>(stale), stale == 1 ? "" : "s");
 	}
 	digitalWrite(PIN_RS485_DE_RE, HIGH);
 	dump(true, frame, frameLength);
@@ -218,6 +249,7 @@ ModbusResult ModbusRtu::transact(const uint8_t* request, size_t requestLength, u
 			break;
 		}
 		const uint8_t b = static_cast<uint8_t>(_serial.read());
+		_lastRxMicros = micros();
 		if (received == 0 && b != _slaveId)
 		{
 			continue;	// Line noise before the reply

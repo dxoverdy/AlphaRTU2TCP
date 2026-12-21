@@ -262,7 +262,7 @@ $('up').onclick=async()=>{const f=$('fw').files[0],u=$('ust');if(!f)return;if(!c
 			snprintf(json + used, size - used, "%s\"%s\":%g", r ? "," : "", scaling::info(r).apiName, scaling::factor(r));
 		}
 		const size_t used = strlen(json);
-		snprintf(json + used, size - used, "}}");
+		snprintf(json + used, size - used, "},\"commandGapMs\":%u}", scaling::commandGapMs());
 	}
 
 	bool argBool(const String& v)
@@ -352,6 +352,20 @@ $('up').onclick=async()=>{const f=$('fw').files[0],u=$('ust');if(!f)return;if(!c
 			}
 			if (static_cast<uint8_t>(index) != scaling::factorIndex(r)) scaling::setFactor(r, static_cast<uint8_t>(index));
 			changed += arg + " ";
+		}
+		// RS485 command gap: commandGapMs=0/100/200/300/500 (switches to Other, as a multiplier does)
+		if (server.hasArg("commandGapMs"))
+		{
+			const long ms = server.arg("commandGapMs").toInt();
+			int8_t index = -1;
+			for (uint8_t i = 0; i < scaling::GAP_COUNT; i++) if (scaling::GAP_CHOICES[i] == ms) index = static_cast<int8_t>(i);
+			if (index < 0)
+			{
+				sendJson("{\"ok\":false,\"error\":\"commandGapMs must be 0, 100, 200, 300 or 500\"}", 400);
+				return;
+			}
+			if (static_cast<uint8_t>(index) != scaling::gapIndex()) scaling::setGap(static_cast<uint8_t>(index));
+			changed += "commandGapMs ";
 		}
 		settings::save();		// Validates (clamps) as well
 		if (zoneChanged) clocksync::applyTimeZone();

@@ -24,11 +24,37 @@ namespace
 		{ F_0_1, F_0_01, F_0_1, F_0_01, F_1, F_0_4 },		// SMILE-B3 (all measured)
 		{ F_0_1, F_0_01, F_0_1, F_0_1, F_1, F_0_4 },		// SMILE 5: inverter temp and TOU % measured, the rest assumed
 	};
+	const uint8_t GAP_PRESETS[2] = { 0, 3 };	// SMILE-B3 0ms (tested), SMILE 5 300ms (AlphaESS V1.23)
 }
 
 namespace scaling
 {
 	const char* const FACTOR_TEXTS[FACTOR_COUNT] = { "x0.001", "x0.01", "x0.1", "x0.4", "x1", "x10" };
+	const uint16_t GAP_CHOICES[GAP_COUNT] = { 0, 100, 200, 300, 500 };
+
+	uint8_t gapPresetIndex(uint8_t model)
+	{
+		return GAP_PRESETS[model == MODEL_SMILE5 ? 1 : 0];
+	}
+
+	uint8_t gapIndex()
+	{
+		const Settings& s = settings::get();
+		const uint8_t i = s.inverterModel == MODEL_OTHER ? s.commandGap : gapPresetIndex(s.inverterModel);
+		return i < GAP_COUNT ? i : 0;
+	}
+
+	uint16_t commandGapMs()
+	{
+		return GAP_CHOICES[gapIndex()];
+	}
+
+	void setGap(uint8_t index)
+	{
+		if (index >= GAP_COUNT) return;
+		selectModel(MODEL_OTHER);
+		settings::get().commandGap = index;
+	}
 
 	const char* modelName(uint8_t model)
 	{
@@ -87,6 +113,7 @@ namespace scaling
 		if (model == MODEL_OTHER)
 		{
 			for (uint8_t r = 0; r < REG_COUNT; r++) s.scales[r] = presetIndex(s.inverterModel, r);
+			s.commandGap = gapPresetIndex(s.inverterModel);
 		}
 		s.inverterModel = model;
 	}

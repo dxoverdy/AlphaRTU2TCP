@@ -49,6 +49,7 @@ namespace
 		{
 			if (s.scales[r] >= scaling::FACTOR_COUNT) s.scales[r] = scaling::presetIndex(scaling::MODEL_SMILE_B3, r);
 		}
+		if (s.commandGap >= scaling::GAP_COUNT) s.commandGap = 0;
 		if (s.modbusTcpMode > static_cast<uint8_t>(ModbusTcpMode::off))
 		{
 			s.modbusTcpMode = static_cast<uint8_t>(MODBUS_TCP_MODE);
@@ -75,7 +76,8 @@ namespace settings
 		current.modeWatts = prefs.getUShort("modeW", defaults.modeWatts);
 		current.modeMinutes = prefs.getUShort("modeMin", defaults.modeMinutes);
 		current.screenTimeoutSeconds = prefs.getUShort("scrTo", defaults.screenTimeoutSeconds);
-		current.clockSyncHours = prefs.getUChar("clkH", defaults.clockSyncHours);
+		// Auto clock sync is off for a new box, but one that saved settings before that change keeps its 24h.
+		current.clockSyncHours = prefs.getUChar("clkH", prefs.isKey("chgW") ? 24 : defaults.clockSyncHours);
 		if (prefs.isKey("tz")) prefs.getString("tz", current.timeZone, sizeof(current.timeZone));
 		if (prefs.isKey("name")) prefs.getString("name", current.deviceName, sizeof(current.deviceName));
 		if (prefs.isKey("ssid")) prefs.getString("ssid", current.wifiSsid, sizeof(current.wifiSsid));
@@ -85,6 +87,7 @@ namespace settings
 		{
 			current.scales[r] = prefs.getUChar(scaling::info(r).key, scaling::presetIndex(scaling::MODEL_SMILE_B3, r));
 		}
+		current.commandGap = prefs.getUChar("gap", defaults.commandGap);
 		current.ethernet = prefs.getBool("eth", defaults.ethernet);
 		current.cloud = prefs.getBool("cloud", defaults.cloud);
 		current.modbusTcpMode = prefs.getUChar("mtcpMode", defaults.modbusTcpMode);
@@ -94,7 +97,7 @@ namespace settings
 			 current.chargeWatts, current.chargeMinutes, current.chargeSoc, current.dischargeWatts,
 			 current.dischargeMinutes, current.dischargeSoc, current.modeWatts, current.modeMinutes, current.screenTimeoutSeconds,
 			 current.clockSyncHours, current.timeZone);
-		LOGF("Inverter model: %s", scaling::modelName(current.inverterModel));
+		LOGF("Inverter model: %s, RS485 command gap %ums", scaling::modelName(current.inverterModel), scaling::commandGapMs());
 		LOGF("Device name %s, WiFi %s", current.deviceName, current.wifiSsid[0] ? current.wifiSsid : "(built-in network)");
 		LOGF("Connections: Ethernet %s, cloud %s, Modbus TCP mode %u, writes %s", current.ethernet ? "on" : "off",
 			 current.cloud ? "on" : "off", current.modbusTcpMode, current.modbusTcpWrites ? "allowed" : "off");
@@ -141,6 +144,7 @@ namespace settings
 		{
 			prefs.putUChar(scaling::info(r).key, current.scales[r]);
 		}
+		prefs.putUChar("gap", current.commandGap);
 		prefs.putBool("eth", current.ethernet);
 		prefs.putBool("cloud", current.cloud);
 		prefs.putUChar("mtcpMode", current.modbusTcpMode);

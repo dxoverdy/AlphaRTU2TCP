@@ -6,6 +6,7 @@
 #include "config.h"
 #include "Alpha.h"
 #include "Log.h"
+#include "Scaling.h"
 
 namespace
 {
@@ -100,7 +101,9 @@ namespace
 
 	ModbusResult transport(const uint8_t* request, size_t length, uint8_t* reply, size_t& replyLength)
 	{
-		return relayIp ? relayTransact(request, length, reply, replyLength) : rtu.transact(request, length, reply, replyLength);
+		if (relayIp) return relayTransact(request, length, reply, replyLength);
+		rtu.setMinInterval(scaling::commandGapMs());	// Follows the inverter model setting (Scaling.h)
+		return rtu.transact(request, length, reply, replyLength);
 	}
 	std::unordered_map<uint16_t, Cached> cache;
 	bus::Stats counters;
@@ -187,6 +190,13 @@ namespace
 		return start < r.start + r.count && r.start < start + count;
 	}
 
+	// Writes refused whoever asks (see writeMultiple).  EMS DOs (0x08B0/1) are left to the owner.
+	const Range NEVER_WRITE[] = {
+		{ 0x012E, 1 },		// Battery MOS on/off
+		{ 0x080F, 2 },		// The inverter's Modbus address and baud rate: would cut this link
+		{ 0x1100, 0x19 },	// 0x1100 reset/restart (4 = factory reset) ... 0x1108-0x1118 factory/test
+	};
+
 	bool searching = false;
 	uint8_t consecutiveFailures = 0;
 	uint32_t pausedUntil = 0;		// 0 = not paused
@@ -236,18 +246,24 @@ namespace
 		{
 			counters.failures++;
 			bool pause = !searching && (testing || ++consecutiveFailures >= RS485_FAILURES_BEFORE_PAUSE);
-			if (pause && !testing)
+			if (pause)		// Also after a failed test request: it may have asked for a register the inverter lacks
 			{
 				// Is the inverter really silent, or just not answering these particular registers?
 				// (A B3 ignores reads of registers it doesn't have.)  Ask for one every model has.
 				const uint8_t health[] = { 0x03, 0x10, 0x00, 0x00, 0x01 };		// Grid regulation, 0x1000
-				uint8_t healthReply[8];
+				uint8_t healthReply[ModbusRtu::MAX_PDU];	// A late reply to an earlier read can be this big
 				size_t healthLength = 0;
 				counters.transactions++;
 				const ModbusResult h = transport(health, sizeof(health), healthReply, healthLength);
 				if (h == ModbusResult::ok || h == ModbusResult::exception)
 				{
+					if (pausedUntil)
+					{
+						LOGF("RS485: inverter answering again");
+					}
 					consecutiveFailures = 0;
+					pausedUntil = 0;
+					testing = false;
 					pause = false;
 				}
 			}
@@ -352,6 +368,19 @@ namespace bus
 		{
 			return ModbusResult::invalid;
 		}
+		// Never sent, whoever asks (panel, Modbus TCP 06/10, relay): battery MOS, the inverter's own Modbus
+		// address and baud (would cut this link), and the reset / restart / factory-test block.
+		// Refused as exception 02 (Illegal Data Address).
+		for (const Range& r : NEVER_WRITE)
+		{
+			if (overlaps(r, start, count))
+			{
+				LOGF("Bus: write to 0x%04X x%u refused - it touches 0x%04X-0x%04X, which is never written",
+					 start, count, r.start, r.start + r.count - 1);
+				if (exceptionCode) *exceptionCode = 0x02;
+				return ModbusResult::exception;
+			}
+		}
 		uint8_t request[6 + MAX_WRITE * 2];
 		size_t n = 0;
 		request[n++] = FN_WRITE_MULTIPLE;
@@ -369,7 +398,16 @@ namespace bus
 		size_t replyLength = 0;
 		// The inverter may clamp or reject values, so re-read rather than caching what we wrote.
 		forget(start, count);
-		return send(request, n, reply, replyLength, exceptionCode);
+		const ModbusResult r = send(request, n, reply, replyLength, exceptionCode);
+		// The reply must echo what was sent (a 06 from a client went out as this one-register 10):
+		// anything else is a late reply to another write.
+		if (r == ModbusResult::ok && (replyLength != 5 || memcmp(reply, request, 5) != 0))
+		{
+			LOGF("Bus: write reply doesn't echo 0x%04X x%u - discarded", start, count);
+			counters.failures++;
+			return ModbusResult::badCrc;
+		}
+		return r;
 	}
 
 	ModbusResult readInt16(uint16_t reg, int32_t& out)

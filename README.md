@@ -11,7 +11,7 @@ AlphaRTU2TCP replaces the AlphaESS Wi-Fi dongle with an ESP32 that plugs into th
 
 The Ethernet module, display and buttons are all optional.  The minimum is an ESP32 and an RS485 module.
 
-Developed and tested on a **Storion SMILE-B3** (no Modbus TCP of its own).  Other AlphaESS models with RS485 Modbus (SMILE5, SMILE-T10, SMILE-G3, Storion T30, SMILE-B3-PLUS...) should work.  Everything that was tested on real hardware, and how, is in [docs/smile-b3-survey.md](docs/smile-b3-survey.md).
+Developed and tested on a **Storion SMILE-B3** (no Modbus TCP of its own), and read end to end on a bare **SMILE 5** (see [Connecting to the inverter](#connecting-to-the-inverter)).  Other AlphaESS models with RS485 Modbus (SMILE-T10, SMILE-G3, Storion T30, SMILE-B3-PLUS...) should work.  Everything that was tested on real hardware, and how, is in [docs/smile-b3-survey.md](docs/smile-b3-survey.md).
 
 > **Looking for MQTT?** [Alpha2MQTT](https://github.com/dxoverdy/Alpha2MQTT) is the sister project: it reads the inverter itself and publishes friendly, named, scaled values over MQTT.  AlphaRTU2TCP passes Modbus straight through and leaves the register map to tools built for it.
 
@@ -108,6 +108,14 @@ Both boards use the same GPIOs (`include/pins.h`); only where the pins sit diffe
 - **LAN (optional):** the W5500's jack → crossover adapter → patch cable → the inverter's LAN port.  Leave the inverter's network on DHCP (the default); within a minute it gets 192.168.50.2 from AlphaRTU2TCP and, with the cloud on, reappears in AlphaCloud by itself.
 - **Power:** the DB9 into the dongle port (or USB / 5V - see [Power](#power)).
 
+**On a SMILE 5** (tested on one bare unit, without batteries):
+- Its Modbus port is **LAN2** (RJ45): pin 5 = A+ and pin 4 = B− per AlphaESS's V1.23 document - check with a meter.
+- **Modbus must be enabled on the inverter's display** first.
+- 9600 baud by default (its 0x0810 also offers 115200 and 256000; AlphaRTU2TCP finds any of the three).
+- Tested on USB power only; powering from a SMILE 5's DB9 is unproven.
+- Registers it lacks read 0 up to 0x110F, so a 0 doesn't prove a register exists; above that it is silent, and AlphaRTU2TCP answers clients with exception 0B after about 1.4 seconds.
+- Choose *AlphaRTU2TCP → Model → SMILE 5*: its multipliers, and a 300ms gap between RS485 commands as AlphaESS's document asks (see [Inverter model](#front-panel)).
+
 # Flashing
 1. Install [VS Code](https://code.visualstudio.com/) and the **PlatformIO IDE** extension.  PlatformIO downloads the toolchain (Arduino core 3.3, via the pioarduino platform) and libraries on the first build; the first download is large.
 2. Copy `include/secrets.h.example` to `include/secrets.h` and fill in your WiFi details and an OTA password.  `secrets.h` is git-ignored.
@@ -200,6 +208,7 @@ Not offered, on purpose: the Modbus address and baud rate (changing them cuts Al
 | 0x0435 | Inverter temperature | ×0.01 °C | ×0.1 °C |
 | 0x0850 / 0x0855 | Backup reserve / charge stop SOC | ×1 % | ×1 % |
 | 0x0886 | Dispatch SOC | ×0.4 % | ×0.4 % |
+| - | Command gap: least time between RS485 commands | none | 300ms (AlphaESS's V1.23 asks for >300ms; not measured) |
 
 "Assumed" means not yet checked: the SMILE 5 tested had no batteries.  For any other model choose *Other*: it starts from the model you had, and *Multipliers* lets you change just the register that reads wrong.  Changing a multiplier on a preset switches to *Other* for you.  If yours needs something different, please open an issue with the register, the raw value and what it should read, so the presets can grow.  Modbus TCP clients always get raw registers - this only affects the panel and dispatch.
 
@@ -247,9 +256,9 @@ Point your Modbus client at **AlphaRTU2TCP's IP address, port 502, unit id 85**.
 
 **Supported functions:** 03 read holding registers (up to 125 at a time), 06 write single register, 16 write multiple registers.  Others get exception 01.  If the inverter doesn't answer, the client gets exception 0B; while AlphaRTU2TCP is still looking for the inverter, 0A.  **A SMILE-B3 doesn't answer function 06 itself**, so AlphaRTU2TCP sends every single-register write on as a one-register function 16 and replies to your client as function 06 - single writes from Home Assistant and the like just work.  Up to 4 clients at once.
 
-**Speed.** RS485 runs at 9600 baud, but a whole block of registers comes back in one reply: 125 registers take about 0.3 seconds, one register about 50ms.  **Read in blocks.**  Values are **cached for 10 seconds** (AlphaESS's own systems refresh at most every 10s) and shared by every client and the panel, so repeated reads cost nothing - in a load test 4 clients made 10,486 requests in a minute, every reply correct.  Writes always go straight to the inverter and clear the written registers from the cache.  A request the inverter doesn't answer is retried once before the client is told; if it stops answering altogether, AlphaRTU2TCP pauses for 5 seconds at a time and answers clients straight away, so the panel stays responsive.  (A SMILE-B3 simply ignores reads of registers it doesn't have - each costs about 1.5 seconds, so don't poll ones it lacks.)  AlphaESS's documents ask for 300ms between commands; a B3 doesn't need it (`RS485_MIN_COMMAND_INTERVAL_MS`).
+**Speed.** RS485 runs at 9600 baud, but a whole block of registers comes back in one reply: 125 registers take about 0.3 seconds, one register about 50ms.  **Read in blocks.**  Values are **cached for 10 seconds** (AlphaESS's own systems refresh at most every 10s) and shared by every client and the panel, so repeated reads cost nothing - in a load test 4 clients made 10,486 requests in a minute, every reply correct.  Writes always go straight to the inverter and clear the written registers from the cache.  A request the inverter doesn't answer is retried once before the client is told; if it stops answering altogether, AlphaRTU2TCP pauses for 5 seconds at a time and answers clients straight away, so the panel stays responsive.  (Inverters answer registers within their own range even if AlphaESS doesn't list them - a SMILE-B3 returned a value for 0x0200, a SMILE 5 reads 0 for everything up to 0x110F - but are silent far outside it, e.g. 0xFFFD; each silent read costs about 1.5 seconds, so don't poll those.)  AlphaESS's documents ask for 300ms between commands; a B3 doesn't need it (`RS485_MIN_COMMAND_INTERVAL_MS`).
 
-**Security:** anything on your network can use port 502, and writes change inverter settings.  Set *Connections → TCP writes* to read-only if you only read.
+**Security:** anything on your network can use port 502, and writes change inverter settings.  Set *Connections → TCP writes* to read-only if you only read.  Some registers are **never written, whoever asks** (exception 02): 0x012E battery MOS, 0x080F/0x0810 the inverter's own Modbus address and baud rate (would cut AlphaRTU2TCP's link), and 0x1100-0x1118 (restart, factory reset, factory test).  The EMS outputs 0x08B0/0x08B1 (bypass control, system fault output) are left to you.
 
 # Home Assistant
 [`homeassistant/alphartu2tcp.yaml`](homeassistant/alphartu2tcp.yaml) is a tested package for HA's built-in Modbus integration:
@@ -275,7 +284,7 @@ The panel (or your own Modbus client) uses the inverter's **dispatch** function,
 | 0x0881-0x0882 | Active power (32 bit) | 32000 + watts to discharge, 32000 − watts to charge |
 | 0x0883-0x0884 | Reactive power (32 bit) | 32000 (= none; same offset as active power) |
 | 0x0885 | Mode | 2 = charge/discharge to a target SOC; others below |
-| 0x0886 | SOC to stop | SOC / 0.4, so 250 = 100% (nearer 0.39%/bit on a SMILE-B3) |
+| 0x0886 | SOC to stop | SOC / 0.4, so 250 = 100%.  One SMILE-B3 test stopped nearer 0.38%/bit (its SOC register lags); a 100% target hasn't been tested |
 | 0x0887-0x0888 | Time (32 bit) | seconds, after which the inverter takes back control |
 
 - **Write all nine at once.**  Writing 0 to 0x0880 stops dispatch; when the time runs out the inverter stops by itself and resets the block to `0, 0, 32000, 0, 32000, 0, 0, 0, 0`.
@@ -299,7 +308,7 @@ The panel (or your own Modbus client) uses the inverter's **dispatch** function,
 In normal running (no dispatch) the battery keeps the grid within about ±75W of zero, charging from spare solar and covering the house.
 
 # Inverter clock
-The inverter's clock drifts (a SMILE-B3 was 4 minutes slow after a few days), and its time-of-use periods run on it - a slow clock can mean minutes of charging at the day rate.  AlphaRTU2TCP gets the time from internet time servers and sets the inverter's clock at start-up and then every 24 hours (*Clock → Auto sync*: off, 1, 6, 12 or 24h) if it has drifted by 2 seconds or more.  **Time zone** (*Clock → Time zone*, a list of 75 places, or the web API): the inverter keeps local time for it, as AlphaESS's cloud does - pick the same zone as the cloud, or the two will keep correcting each other.  When the clocks change for summer time, AlphaRTU2TCP checks the inverter's clock within a minute instead of waiting for the next sync.  It starts on UTC until you choose (`CLOCK_TIMEZONE` in `include/config.h`).
+The inverter's clock drifts (a SMILE-B3 was 4 minutes slow after a few days), and its time-of-use periods run on it - a slow clock can mean minutes of charging at the day rate.  AlphaRTU2TCP gets the time from internet time servers and sets the inverter's clock every 24 hours (*Clock → Auto sync*: off, 1, 6, 12 or 24h) if it has drifted by 2 seconds or more.  **Auto sync starts off** on a new box, so the clock is never set until you've chosen the time zone: choose it, then turn *Auto sync* on.  **Time zone** (*Clock → Time zone*, a list of 75 places, or the web API): the inverter keeps local time for it, as AlphaESS's cloud does - pick the same zone as the cloud, or the two will keep correcting each other.  When the clocks change for summer time, AlphaRTU2TCP checks the inverter's clock within a minute instead of waiting for the next sync.  It starts on UTC until you choose (`CLOCK_TIMEZONE` in `include/config.h`).
 
 **The charge and discharge periods are not moved.**  They run on the inverter's clock, so a tariff that keeps GMT all year (Economy 7) needs its times moving by an hour when the clocks change: in the UK, an hour earlier in summer (e.g. 00:30-07:30 GMT becomes 01:30-08:30 BST).  Tested: with the clock synced, Economy 7's 07:30 end switched the house from grid to battery within 10 seconds of 07:30:00.
 
@@ -351,7 +360,7 @@ From the SMILE-B3 manual (V08, section 3) - also on the panel under *AlphaRTU2TC
 | Restarts every ~75s, `reset reason: power on` | The inverter is cycling the DB9 power (seen once, on the first evening).  Connect the LAN through the bridge with the cloud on (that stopped it), or power from USB / 5V - see [docs/issues-encountered.md](docs/issues-encountered.md) |
 | Everything reads "unavailable"; log shows `RS485: inverter not answering` | The inverter has stopped answering RS485.  Seen on a SMILE-B3 with *Inverter cloud* off - turn it back on.  Otherwise A+/B− and the RJ45 pins |
 | Restarts as WiFi starts, `reset reason: brownout` | The 3.3V supply sags: short, thick wires from the buck straight to the ESP32; the capacitors at the ESP32.  A board that does it even on USB with nothing attached has a faulty regulator |
-| Inverter offline / NO-RSP | A+/B− (swap if unsure), the RJ45 pins, address 85 |
+| Inverter offline / NO-RSP | A+/B− (swap if unsure), the RJ45 pins, address 85.  On a SMILE 5, Modbus enabled on its display.  After changing the inverter's own Modbus address or baud rate, restart AlphaRTU2TCP so it searches again |
 | No `E` / "no link" with the W5500 | Use a crossover adapter or cable - a straight cable gives no link |
 | Ethernet "no Ethernet" | The W5500 didn't answer: SCK/MISO/MOSI/CS and 3.3V, or lower `W5500_SPI_MHZ` |
 | A Modbus TCP single write fails on another gateway | AlphaESS inverters may ignore function 06 - use 16 (AlphaRTU2TCP converts for you) |

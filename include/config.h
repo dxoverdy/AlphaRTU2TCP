@@ -25,12 +25,14 @@ Credentials live in secrets.h (copy secrets.h.example).  GPIOs live in pins.h.
 #define ALPHA_SLAVE_ID 0x55
 
 // Fixed baud rate, or 0 to try the common rates on boot until the inverter answers.
-// Known defaults: SMILE5 / SMILE-B3 / SMILE-T10 9600, Storion T30 19200.
+// Known defaults: SMILE5 / SMILE-B3 / SMILE-T10 9600, Storion T30 19200.  The search order is
+// 9600, 115200, 256000 (the three the inverter's 0x0810 offers), then 19200 ... 4800.  After changing
+// the inverter's own Modbus settings, restart AlphaRTU2TCP so it searches again.
 constexpr uint32_t ALPHA_BAUD_RATE = 0;
 
-// Minimum gap between Modbus commands.  AlphaESS's V1.23 register document asks for more than
-// 300ms ("Befehlsintervall > 300 ms"), but many systems (e.g. SMILE-B3) answer happily without
-// it.  0 = no pacing.  If you see sporadic NO-RSP, try 300.
+// Minimum gap between Modbus commands - the starting value only: the gap actually used follows the
+// inverter model (AlphaRTU2TCP -> Multipliers -> Command gap): SMILE-B3 none (tested), SMILE 5 300ms.
+// AlphaESS's V1.23 register document asks for more than 300ms ("Befehlsintervall > 300 ms").
 constexpr uint32_t RS485_MIN_COMMAND_INTERVAL_MS = 0;
 
 // How long to wait for each byte of a reply.  AlphaESS: response time < 300ms.
@@ -72,9 +74,9 @@ constexpr uint8_t W5500_SPI_MHZ = 16;
 // ---------------------------------------------------------------------------------------------
 //   automatic    Serve Modbus TCP ourselves (translated to RS485) from boot.  Whenever the inverter
 //                gets an Ethernet address, check whether it has its own Modbus TCP server; if it
-//                does, stop ours and forward port 502 straight to it (and fall back if it stops).
-//   gatewayOnly  Always translate to RS485 (never forward).
-//   forwardOnly  Always forward to the inverter's own server (needs the Ethernet bridge).
+//                does, relay requests to it (and fall back to RS485 if that stops working).
+//   gatewayOnly  Always translate to RS485 (never relay).
+//   forwardOnly  Always relay to the inverter's own server (needs the Ethernet bridge).
 //   off          Nothing on port 502.
 enum class ModbusTcpMode { automatic, gatewayOnly, forwardOnly, off };
 constexpr ModbusTcpMode MODBUS_TCP_MODE = ModbusTcpMode::automatic;

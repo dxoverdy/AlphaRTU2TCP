@@ -88,7 +88,10 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
   in `src/Ui.cpp`, never a general register editor.  Never offered: Modbus address/baud
   (0x080F/0x0810 - cut our own link), battery MOS 0x012E, 0x1100 reset/restart (4 = factory
   reset; Dan chose no inverter restart), the factory/test block 0x1108-0x1118, EMS DOs.  Settings
-  are written one register (or u32 pair) at a time and read back - never the 0x0800 block.
+  are written one register (or u32 pair) at a time and read back; the blocks that are written
+  (dispatch 9, time of use 11 + 8, inverter LAN 0x0808-0x080E) never reach 0x080F/0x0810.
+  **Never-write list in `bus::writeMultiple`** (2026-12-21, so TCP clients and the relay too): 0x012E,
+  0x080F-0x0810, 0x1100-0x1118 -> exception 02.  EMS DOs 0x08B0/1 are left to the owner.
   Register facts: docs/smile-b3-survey.md; texts/lookups: src/AlphaText.cpp (AlphaESS V1.39).
 - **Inverter model / multipliers** (`src/Scaling.cpp`, Dan 2026-12-19): only for the registers the
   firmware itself turns into units (SOC, cell V/T, inverter temp, TOU %, dispatch SOC) - never a general
@@ -97,19 +100,23 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
   add/adjust a preset.
 - **AlphaBus** (`src/AlphaBus.cpp`) is the only way to the inverter: panel and every TCP client
   share a register cache (REGISTER_CACHE_SECONDS = 10, matching AlphaESS's own 10s refresh).
-  Writes always go through and drop the written registers from the cache.
-- **Pacing** (RS485_MIN_COMMAND_INTERVAL_MS) is off by default.  AlphaESS's V1.23 register PDF
-  says commands need > 300ms between them; the developer's SMILE-B3 never needed it.
+  Writes always go through and drop the written registers from the cache.  A write reply must echo
+  the start and quantity sent.
+- **Pacing / command gap** follows the model (`scaling::commandGapMs`, applied per request in
+  AlphaBus): SMILE-B3 none (never needed it), SMILE 5 300ms (AlphaESS V1.23 "> 300ms", NOT measured -
+  the SMILE 5 dump ran at 0), Other editable.  Separately every request waits for t3.5 of line silence
+  (shared ModbusRtu), discarding stale bytes.
 - **Modbus TCP mode `automatic`:** gateway starts at boot (works without the Ethernet bridge);
   when the inverter gets a DHCP lease its own port 502 is probed with a real read; if it answers,
-  stop the gateway and NAT-forward 502; fall back if that later fails.  AlphaESS partner docs list
+  relay requests to it through AlphaBus (same cache/breaker - NOT a NAT port forward; EthBridge's
+  setForwarding is unused); fall back if that later fails.  The probe needs a normal 03 reply.  AlphaESS partner docs list
   the SMILE-B3 as having no native Modbus TCP, so expect gateway mode there.
 - **Ethernet** is built on ESP-IDF directly because Arduino's `ETH` always creates a DHCP *client*
   interface.  Needs Arduino core 3.x (pioarduino 55.03.313 / core 3.3.13): core 2.0.17 has no IP
   forwarding or NAPT.
 - **Dispatch** (force charge/discharge) is ONE function 0x10 write of nine registers from 0x0880,
   per AlphaESS's *Modbus/Server API Guide* (dispatch, V1.0 EN, 2022-11-11).  SOC = %/0.4 (a B3
-  measures nearer 0.392).  A B3 is reported to ignore dispatch values written while dispatch is
+  stopped nearer 0.38 in one test, with a lagging SOC register; a 100% target is untested).  A B3 is reported to ignore dispatch values written while dispatch is
   off - always write the whole block.  Reactive power is written as 32000 (its offset zero), NOT the
   guide example's 0 - see the comment in Alpha.h for the evidence.  Tested live on the SMILE-B3
   2026-12-16: 3000W/120s and 1000W/45s charges ran and ended on time; 0 vs 32000 made no difference.
@@ -126,6 +133,18 @@ the two repos for now; a shared PlatformIO library is the fix if that starts to 
   lists in step with pins.h.
 - **Power:** inverter DB9 pin 9 (+5.9V, stiff supply) / pin 5 GND -> 1A slow-blow inline fuse -> buck at
   3.3V -> ESP32 3V3 pin.  Don't connect USB at the same time.
+
+- **Contract review (2026-12-21):** three agents argued SMILE 5 / SMILE-B3 / AlphaRTU2TCP from the
+  evidence; agreed fixes: health-check buffer MAX_PDU (a late big reply overflowed it), breaker
+  health-checks after a failed post-pause test, never-write list, write-echo check, t3.5 frame gap,
+  256000 in the baud search, command gap per model, TOU saved as hours then minutes (B3 also takes
+  all 19 at once - tested), stop read back (one-register 0x0880=0 tested: the B3 parks the block
+  itself within 11s), auto clock sync off for a NEW box (one that saved settings keeps 24h).
+  Not done on purpose: SMILE 5-specific panel texts, re-searching baud after long silence (restart
+  the box after changing the inverter's baud), unit id checks, write-retry changes.
+  Found while testing it live: **every panel result screen vanished at once on real hardware** (the
+  loop's `now` was taken before the key ran the action, so `now - resultShownAt` wrapped).  The
+  simulator hid it (its clock stands still during an action).  Fixed here, SofarRTU2TCP, AntBmsToCan.
 
 ## Gotchas
 - **The PlatformIO VS Code extension regenerates the top-level `.gitignore`** and has dropped the

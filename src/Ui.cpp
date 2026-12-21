@@ -837,28 +837,43 @@ namespace
 		openEditor();
 	}
 
+	// Two writes: the hours (0x084F-0x0859, AlphaESS V1.23) and then the minutes (0x085A-0x0861, found on a
+	// SMILE-B3, not in the document).  A B3 also takes all 19 in one write (tested 2026-12-21), but an
+	// inverter without the minute registers still gets its hours saved this way.
+	constexpr uint16_t TOU_HOURS_COUNT = 11;
+
 	void touSaveConfirmed()
 	{
 		showBusy("Time of use", "Writing to inverter");
-		const bool wrote = bus::writeMultiple(TOU_START, tou, TOU_COUNT) == ModbusResult::ok;
+		const bool hours = bus::writeMultiple(TOU_START, tou, TOU_HOURS_COUNT) == ModbusResult::ok;
+		const bool minutes = hours &&
+							 bus::writeMultiple(TOU_START + TOU_HOURS_COUNT, tou + TOU_HOURS_COUNT, TOU_COUNT - TOU_HOURS_COUNT) == ModbusResult::ok;
 		uint16_t back[TOU_COUNT] = {};
-		const bool readBack = wrote && bus::read(TOU_START, TOU_COUNT, back, false) == ModbusResult::ok;
-		const bool same = readBack && memcmp(back, tou, sizeof(tou)) == 0;
+		const bool readBack = hours && bus::read(TOU_START, TOU_COUNT, back, false) == ModbusResult::ok;
+		const bool hoursSame = readBack && memcmp(back, tou, TOU_HOURS_COUNT * sizeof(uint16_t)) == 0;
+		const bool minutesSame = readBack && memcmp(back + TOU_HOURS_COUNT, tou + TOU_HOURS_COUNT,
+													(TOU_COUNT - TOU_HOURS_COUNT) * sizeof(uint16_t)) == 0;
 		popTo(Kind::menu);
-		if (same)
+		LOGF("Time of use: hours write %s, minutes write %s, read-back %s", hours ? "ok" : "failed",
+			 !hours ? "not sent" : minutes ? "ok" : "failed",
+			 !readBack ? "failed" : hoursSame && minutesSame ? "matches" : hoursSame ? "minutes differ" : "differs");
+		if (hoursSame && minutesSame)
 		{
 			touChanged = false;
-			LOGF("Time of use written and read back");
 			showResult("Time of use", "Saved to inverter", "and read back OK");
+		}
+		else if (hoursSame)
+		{
+			touChanged = false;
+			showResult("Time of use", "Hours saved; minutes", "not kept by this", "inverter");
 		}
 		else
 		{
-			LOGF("Time of use write %s, read-back %s", wrote ? "ok" : "failed", readBack ? "differs" : "failed");
-			showResult("Time of use", wrote ? "Written, but read-" : "Write failed", wrote ? "back differs" : "", "Check RS485");
-			if (readBack)
-			{
-				memcpy(tou, back, sizeof(tou));		// Show what the inverter really has
-			}
+			showResult("Time of use", hours ? "Written, but read-" : "Write failed", hours ? "back differs" : "", "Check RS485");
+		}
+		if (readBack)
+		{
+			memcpy(tou, back, sizeof(tou));		// Show what the inverter really has
 		}
 		discardKeys();
 	}
@@ -1221,6 +1236,33 @@ namespace
 		openEditor();
 	}
 
+	// The RS485 command gap belongs to the model too (Scaling.h): SMILE-B3 none, SMILE 5 300ms.
+	const char* const GAP_TEXTS[scaling::GAP_COUNT] = { "none", "100ms", "200ms", "300ms", "500ms" };
+
+	void gapValue(uint8_t, char* out, size_t size)
+	{
+		snprintf(out, size, "%s", GAP_TEXTS[scaling::gapIndex()]);
+	}
+
+	void gapEdited()
+	{
+		const uint8_t index = static_cast<uint8_t>(editor.fields[0].value);
+		if (index != scaling::gapIndex())
+		{
+			scaling::setGap(index);		// Switches to Other, keeping the multipliers
+			settings::save();
+		}
+		pop();
+	}
+
+	void openGap(uint8_t)
+	{
+		newEditor("Command gap", gapEdited);
+		addField("RS485", FieldKind::choice, scaling::gapIndex(), 0, scaling::GAP_COUNT - 1, 1, false, ':', GAP_TEXTS);
+		editor.footer = settings::get().inverterModel == scaling::MODEL_OTHER ? "SET save  BACK cancel" : "SET save (-> Other)";
+		openEditor();
+	}
+
 	void openClockPage(uint8_t)
 	{
 		clockRead = false;
@@ -1498,8 +1540,10 @@ namespace
 		if (readBack) memcpy(netRegs, back, sizeof(netRegs));
 		popTo(Kind::menu);
 		LOGF("Inverter LAN: write %s, read-back %s", ok ? "ok" : "failed", same ? "matches" : "differs");
-		if (same) showResult(title, "Saved and read back.", "The inverter may need", "a minute to change");
-		else showResult(title, ok ? "Written, but read-" : "Write failed", ok ? "back differs" : "", "");
+		// A SMILE-B3 takes these but keeps showing (and using) its current settings until its EMS restarts.
+		if (same) showResult(title, "Saved and read back.");
+		else if (ok) showResult(title, "Written. It shows the", "old values until its", "EMS restarts");
+		else showResult(title, "Write failed");
 		discardKeys();
 	}
 
@@ -2164,6 +2208,7 @@ namespace
 		{ "Inverter temp", openScale, scaling::INVERTER_TEMP, scaleValue },
 		{ "Reserve/stop", openScale, scaling::TOU_SOC, scaleValue },
 		{ "Dispatch SOC", openScale, scaling::DISPATCH_SOC, scaleValue },
+		{ "Command gap", openGap, 0, gapValue },
 	};
 	const Menu SCALE_MENU = { "Multipliers", SCALE_ITEMS, sizeof(SCALE_ITEMS) / sizeof(SCALE_ITEMS[0]), nullptr, nullptr };
 
@@ -2426,7 +2471,9 @@ namespace ui
 			return;
 		}
 
-		if (top().kind == Kind::result && now - resultShownAt >= RESULT_SHOW_MS)
+		// millis() again, not now: a key handled above may have run the action and shown its result after
+		// now was taken, and "now - resultShownAt" would wrap and hide the result at once.
+		if (top().kind == Kind::result && millis() - resultShownAt >= RESULT_SHOW_MS)
 		{
 			pop();
 		}

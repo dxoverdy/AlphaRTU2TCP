@@ -26,5 +26,5 @@ namespace bridge
 	IPAddress clientIp();	// Address handed to the inverter, 0.0.0.0 until it asks
 
 	// Forward MODBUS_TCP_PORT on the WiFi address to the inverter (native Modbus TCP).
-	void setForwarding(bool enable);
+	void setForwarding(bool enable);	// Port 502 NAT forward - unused: AlphaRTU2TCP relays instead (ModbusTcp.h)
 }

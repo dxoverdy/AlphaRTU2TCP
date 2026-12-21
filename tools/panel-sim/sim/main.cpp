@@ -141,7 +141,7 @@ int main(int argc, char** argv)
 	press(Key::set); snap("SET keeps it (not written yet)", 1400);
 	presses(Key::up, 2); snap("Save changes: unsaved", 1400);
 	press(Key::set); snap("Confirm the write", 2000);
-	pressShowingBusy(Key::set, "Writing 19 registers");
+	pressShowingBusy(Key::set, "Writing hours, then minutes");
 	snap("Written and read back", 2000);
 	press(Key::set); press(Key::left);
 

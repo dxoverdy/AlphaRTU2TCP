@@ -1,7 +1,7 @@
 /*
 Inverter.h - finds the inverter on RS485 and keeps a snapshot of headline values for the panel.
 
-On boot the baud rate is found by trying common rates one per second (or the fixed
+On boot the baud rate is found by trying common rates every 2 seconds (or the fixed
 ALPHA_BAUD_RATE).  Snapshot reads go through AlphaBus, so they share its cache with Modbus TCP
 clients.
 */

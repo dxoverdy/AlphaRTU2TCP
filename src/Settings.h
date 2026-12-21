@@ -19,10 +19,12 @@ struct Settings
 	uint16_t modeWatts = 3000;			// Power last used for the other dispatch modes
 	uint16_t modeMinutes = 60;			// Time last used for the other dispatch modes
 	uint16_t screenTimeoutSeconds = 120;	// 0 = never sleep
-	uint8_t clockSyncHours = 24;		// Set the inverter's clock from internet time every N hours; 0 = off
+	uint8_t clockSyncHours = 0;			// Set the inverter's clock from internet time every N hours; 0 = off.
+										// Off until chosen: an unconfigured box mustn't write UTC into a local-time inverter
 	char timeZone[timezones::NAME_SIZE] = CLOCK_TIMEZONE;	// A name from TimeZones.cpp
 	uint8_t inverterModel = scaling::MODEL_SMILE_B3;	// scaling::Model - picks the register multipliers
 	uint8_t scales[scaling::REG_COUNT] = {};	// Multiplier (index into scaling::FACTOR_TEXTS) per register, for Other
+	uint8_t commandGap = 0;					// RS485 command gap (index into scaling::GAP_CHOICES), for Other
 
 	// WiFi, set from the panel or web panel (Net.cpp).  An empty SSID means the network built in
 	// from secrets.h.  Only written once a new network has been joined successfully.

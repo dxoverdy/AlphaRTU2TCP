@@ -248,7 +248,7 @@ namespace
 		uint8_t response[16];
 		size_t got = 0;
 		const uint32_t start = millis();
-		while (got < 9 && millis() - start < PROBE_TIMEOUT_MS)
+		while (got < 11 && millis() - start < PROBE_TIMEOUT_MS)
 		{
 			if (probe.available())
 			{
@@ -260,7 +260,8 @@ namespace
 			}
 		}
 		probe.stop();
-		return got >= 9 && response[0] == 0xA2 && response[1] == 0x4D && (response[7] & 0x7F) == FN_READ_HOLDING;
+		// A normal one-register reply only: a server that answers everything with an exception isn't one to relay to.
+		return got >= 11 && response[0] == 0xA2 && response[1] == 0x4D && response[7] == FN_READ_HOLDING && response[8] == 2;
 	}
 
 	void automatic(uint32_t now)
