@@ -328,9 +328,18 @@ namespace net
 		for (; n < max && n < 3; n++) out[n] = list[n];
 		return n;
 	}
-	void join(const char*, const char*, const char*) {}
-	Join joinState() { return Join::none; }
-	uint32_t joinSeconds() { return 0; }
-	const char* joinSsid() { return ""; }
+	// A join that takes 6 seconds and works, so the tour can show both screens.
+	char joining[SSID_SIZE] = "";
+	uint32_t joinStart = 0;
+	bool joinStarted = false;
+	void join(const char*, const char* ssid, const char*)
+	{
+		snprintf(joining, sizeof(joining), "%s", ssid);
+		joinStart = millis();
+		joinStarted = true;
+	}
+	uint32_t joinSeconds() { return joinStarted ? (millis() - joinStart) / 1000 : 0; }
+	Join joinState() { return !joinStarted ? Join::none : joinSeconds() < 6 ? Join::trying : Join::joined; }
+	const char* joinSsid() { return joining; }
 	void forget() {}
 }

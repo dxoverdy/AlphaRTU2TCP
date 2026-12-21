@@ -176,8 +176,8 @@ int main(int argc, char** argv)
 	press(Key::back); press(Key::back); snap("BACK: nothing changed", 1000);
 	press(Key::left);
 
-	// 8. Grid code
-	press(Key::down); pressShowingBusy(Key::set, "Grid code");
+	// 8. Grid code (past WiFi)
+	presses(Key::down, 2); pressShowingBusy(Key::set, "Grid code");
 	snap("Grid code", 1400);
 	press(Key::set); snap("Pick a standard", 900);
 	press(Key::up); snap("Pick a standard", 700);
@@ -186,8 +186,26 @@ int main(int argc, char** argv)
 	press(Key::set); snap("Two warnings before any change", 2600, "grid-code-warning");
 	press(Key::back); press(Key::back); press(Key::left);
 
-	// 9. AlphaRTU2TCP's own settings, help, home
-	press(Key::down); press(Key::set); snap("AlphaRTU2TCP's own settings", 1800);
+	// 9. WiFi
+	press(Key::up); press(Key::set); snap("WiFi: change networks", 1800, "wifi-menu");
+	press(Key::set); snap("Status: in use, IP, name", 1800, "wifi-status");
+	press(Key::left);
+	press(Key::down); press(Key::set); snap("Name: the device name", 1000);
+	presses(Key::left, 4); snap("LEFT/RIGHT move, UP/DOWN change", 1600, "wifi-name");
+	press(Key::back);
+	press(Key::down); pressShowingBusy(Key::set, "Network: scans");
+	snap("Networks, strongest first", 2000, "wifi-networks");
+	press(Key::down); press(Key::set); snap("Secured: asks for the password", 1400);
+	presses(Key::up, 3); snap("Type it with the keys", 900);
+	press(Key::right); presses(Key::up, 5); snap("Type it with the keys", 1200, "wifi-password");
+	press(Key::set); snap("SET keeps it", 1000);
+	presses(Key::down, 2); press(Key::set); snap("Connect: confirm first", 2000, "wifi-connect");
+	press(Key::set); tick(2000); snap("Tries for 25s, else goes back", 1400);
+	tick(5000); snap("Joined: now it's saved", 2000, "wifi-joined");
+	press(Key::back); press(Key::left);
+
+	// 10. AlphaRTU2TCP's own settings, help, home
+	presses(Key::down, 2); press(Key::set); snap("AlphaRTU2TCP's own settings", 1800);
 	presses(Key::up, 2); snap("Power-cycle help", 900);
 	press(Key::set); snap("Power-cycle help", 1400);
 	presses(Key::down, 5); snap("DOWN scrolls", 1100);

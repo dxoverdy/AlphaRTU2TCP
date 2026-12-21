@@ -4,11 +4,28 @@
 #include "pins.h"
 #include "Log.h"
 
+// Manufacturer function codes whose reply is shaped like a read (fn, byteCount, data[byteCount]),
+// listed in config.h, e.g. Sofar's passive-mode 0x42 and heartbeat 0x49.  None by default.
+#ifndef RTU_BYTE_COUNTED_VENDOR_FUNCTIONS
+#define RTU_BYTE_COUNTED_VENDOR_FUNCTIONS
+#endif
+
 namespace
 {
-	constexpr uint8_t FN_READ_HOLDING = 0x03;
 	constexpr uint8_t FN_WRITE_SINGLE = 0x06;
 	constexpr uint8_t FN_WRITE_MULTIPLE = 0x10;
+
+	// Replies that carry a byte count: the standard reads (0x01-0x04) and any vendor ones above.
+	bool byteCounted(uint8_t fn)
+	{
+		if (fn >= 0x01 && fn <= 0x04) return true;
+		static const uint8_t VENDOR[] = { 0 RTU_BYTE_COUNTED_VENDOR_FUNCTIONS };	// 0: keeps it non-empty
+		for (size_t i = 1; i < sizeof(VENDOR); i++)
+		{
+			if (VENDOR[i] == fn) return true;
+		}
+		return false;
+	}
 }
 
 const char* modbusResultName(ModbusResult r)
@@ -152,7 +169,7 @@ void ModbusRtu::dump(bool transmit, const uint8_t* frame, size_t length)
 transact
 
 Reply length depends on the function code:
-	0x03 read:		fn, byteCount, data[byteCount]
+	0x01-0x04 read:	fn, byteCount, data[byteCount] (also RTU_BYTE_COUNTED_VENDOR_FUNCTIONS)
 	0x06 / 0x10:	fn + 4 bytes (address and value / quantity echoed)
 	exception:		fn | 0x80, code
 Every byte is bounds checked against the frame buffer.
@@ -210,11 +227,11 @@ ModbusResult ModbusRtu::transact(const uint8_t* request, size_t requestLength, u
 		{
 			const uint8_t fn = b;
 			if (fn & 0x80) expected = 5;
-			else if (fn == FN_READ_HOLDING) expected = 3;	// Need the byte count first
+			else if (byteCounted(fn)) expected = 3;			// Need the byte count first
 			else if (fn == FN_WRITE_SINGLE || fn == FN_WRITE_MULTIPLE) expected = 8;
 			else { timedOut = false; break; }				// Unknown function: can't size it
 		}
-		else if (received == 3 && frame[1] == FN_READ_HOLDING)
+		else if (received == 3 && byteCounted(frame[1]))
 		{
 			expected = 3 + static_cast<size_t>(b) + 2;
 			if (expected > MAX_ADU)

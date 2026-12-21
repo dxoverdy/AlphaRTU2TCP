@@ -117,7 +117,7 @@ Both boards use the same GPIOs (`include/pins.h`); only where the pins sit diffe
 6. **Or through the web panel:** *Firmware update* on the page, or from a command line `curl -u admin:PASSWORD -F firmware=@.pio/build/esp32/firmware.bin http://AlphaRTU2TCP.local/api/update` - plain HTTP, so it also works through an SSH tunnel or a VPN when you're not at home.  Keep the box itself off the internet: its web panel and OTA aren't built to face it, and Modbus TCP has no password at all.
 
 # Front panel
-![A tour of the front panel: status pages, force charge with its confirm screen, time of use, faults, clock sync, connections and the grid code](docs/panel/tour.gif)
+![A tour of the front panel: status pages, force charge with its confirm screen, time of use, faults, clock sync, connections, the grid code and WiFi set-up](docs/panel/tour.gif)
 
 *The real panel code, run on a computer by [`tools/panel-sim`](tools/panel-sim/) - exactly what the OLED shows.*
 
@@ -129,6 +129,17 @@ Both boards use the same GPIOs (`include/pins.h`); only where the pins sit diffe
 | Confirm before sending | Time of use | Faults & status |
 | ![Clock](docs/panel/clock.png) | ![Cloud-off warning](docs/panel/connections-warning.png) | ![Grid code warning](docs/panel/grid-code-warning.png) |
 | Clock sync | Cloud-off warning | Grid code warning |
+
+**WiFi from the panel** - a new network or device name without reflashing (details under *Menu → WiFi* below):
+
+| | | |
+|---|---|---|
+| ![WiFi menu](docs/panel/wifi-menu.png) | ![WiFi status](docs/panel/wifi-status.png) | ![Device name editor](docs/panel/wifi-name.png) |
+| WiFi menu | Status | Device name |
+| ![Networks in range](docs/panel/wifi-networks.png) | ![Password editor](docs/panel/wifi-password.png) | ![Connect confirmation](docs/panel/wifi-connect.png) |
+| Networks in range | Password | Confirm, with the fallback |
+| ![Joined](docs/panel/wifi-joined.png) | | |
+| Joined - only now saved | | |
 
 The panel is for **managing** the inverter, not just reading numbers.  The screen turns off after 2 minutes without a key press (configurable, to spare the OLED).  **Any key wakes it** - that first press does nothing else, so you can't trigger anything by accident.
 
