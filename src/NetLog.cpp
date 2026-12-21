@@ -105,7 +105,7 @@ namespace netlog
 			}
 			client = server.accept();
 			client.setNoDelay(true);
-			client.printf("AlphaRTU2TCP %s - log history follows, then live lines\r\n", FW_VERSION);
+			client.printf("%s %s - log history follows, then live lines\r\n", PRODUCT_NAME, FW_VERSION);
 			sent = 0;				// Send everything still in the history
 		}
 

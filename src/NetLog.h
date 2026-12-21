@@ -5,7 +5,7 @@ Every LOGF line goes to the USB serial port as before and into a small history b
 client on NETWORK_LOG_PORT (23) gets the history first - so start-up messages are visible after the
 box has booted at the inverter - then every new line live:
 
-	nc AlphaRTU2TCP.local 23
+	nc <device name>.local 23
 
 Read-only: anything the client sends is ignored.  One client at a time; a new one replaces the old.
 Runs in safe mode too.  Not covered: ESP-IDF's own "E (...)" lines and crash dumps, which only go

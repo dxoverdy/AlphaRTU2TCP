@@ -14,6 +14,9 @@ Credentials live in secrets.h (copy secrets.h.example).  GPIOs live in pins.h.
 // changed on the panel (WiFi -> Name) or the web panel; WiFi -> Clear puts it back to this.
 #define DEVICE_NAME "AlphaRTU2TCP"
 
+// Product name in the log banner (NetLog.cpp, shared with SofarRTU2TCP).
+#define PRODUCT_NAME "AlphaRTU2TCP"
+
 // ---------------------------------------------------------------------------------------------
 // Inverter (RS485 / Modbus RTU)
 // ---------------------------------------------------------------------------------------------
