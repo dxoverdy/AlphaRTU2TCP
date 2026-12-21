@@ -9,6 +9,7 @@
 #include "Display.h"
 #include "Log.h"
 #include "Settings.h"
+#include "Ui.h"
 
 namespace
 {
@@ -35,6 +36,7 @@ namespace
 	bool otaStarted = false;
 	bool otaActive = false;
 	bool wasConnected = false;
+	bool everConnected = false;			// Since this start
 	bool nextIsBuiltIn = false;
 	uint32_t lostAt = 0;
 	uint32_t lastBegin = 0;
@@ -127,6 +129,7 @@ namespace net
 		WiFi.mode(WIFI_STA);
 		WiFi.setSleep(false);
 		WiFi.setAutoReconnect(true);
+		WiFi.setScanTimeout(10000);		// A scan never holds the panel up for long
 		attempt = active;
 		WiFi.begin(active.ssid, active.password);
 		lastBegin = lostAt = millis();
@@ -152,6 +155,7 @@ namespace net
 			lostAt = now;
 		}
 		wasConnected = connected;
+		everConnected = everConnected || connected;
 
 		// A renamed device: answer to the new <name>.local (mDNS, which OTA also uses).
 		if (connected && otaStarted && strcmp(otaName, appliedName) != 0)
@@ -192,7 +196,11 @@ namespace net
 				}
 				beginStation(c);
 			}
-			if (WIFI_DOWN_RESTART_MINUTES > 0 && now - lostAt >= WIFI_DOWN_RESTART_MINUTES * 60000UL)
+			// A restart can unstick a hung WiFi stack - but only if WiFi worked since this start (a network
+			// that isn't there won't appear after a restart, and the box works without it), and not while
+			// someone is using the panel (they may be typing in new details).
+			if (WIFI_DOWN_RESTART_MINUTES > 0 && everConnected && now - lostAt >= WIFI_DOWN_RESTART_MINUTES * 60000UL &&
+				ui::msSinceKey() >= 5 * 60000UL)
 			{
 				LOGF("WiFi down for %lu minutes - restarting", static_cast<unsigned long>(WIFI_DOWN_RESTART_MINUTES));
 				ESP.restart();
@@ -220,7 +228,18 @@ namespace net
 
 	uint8_t scan(Network* out, uint8_t max)
 	{
-		const int16_t found = WiFi.scanNetworks(false, false);
+		// While it's trying to connect (wrong details, network gone) the radio won't scan: stop
+		// trying first, and hold off the next attempt for a while.
+		if (WiFi.status() != WL_CONNECTED) WiFi.disconnect();
+		int16_t found = WiFi.scanNetworks(false, false);
+		if (found < 0)
+		{
+			WiFi.disconnect();
+			delay(200);
+			found = WiFi.scanNetworks(false, false);
+		}
+		lastBegin = millis();
+		if (found < 0) LOGF("WiFi: scan failed");
 		uint8_t count = 0;
 		for (int16_t i = 0; i < found; i++)
 		{

@@ -44,6 +44,11 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   DEVICE_NAME on the built-in network.  Live rename uses mdns_hostname_set (ending and restarting OTA's
   mDNS didn't announce the new name).  Tested: wrong password -> back in 29s; rename live and across a
   restart; clear; scan.  Not yet tested: a saved network that disappears (the take-turns path).
+  **Works without WiFi** (a temporary self-test, since removed, 2026-12-21): 20s offline on a network that
+  doesn't exist - main loop ran 15,701 times, longest gap 260ms, RS485 kept reading, and a scan while
+  offline found 5 networks in 2.8s (scanning needs the connection attempt stopped first - net::scan does
+  it).  Nothing at start-up waits for WiFi.  The 30-minute WiFi-down restart only happens if WiFi worked
+  since this start and no key was pressed for 5 minutes, so an absent network can't cause restart loops.
 - **Web firmware upload** `/api/update` (multipart `firmware`): 1.26MB in 12s; bad login 401.
 - RS485 robustness: one retry; drain the line after any failure (a late reply was once paired with
   the next request); circuit breaker after 3 failures with a 0x1000 health check (a B3 ignores

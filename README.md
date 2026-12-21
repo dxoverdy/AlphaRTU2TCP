@@ -167,6 +167,7 @@ The panel is for **managing** the inverter, not just reading numbers.  The scree
   - *Clear* forgets the saved network and name: back to `DEVICE_NAME` on the network built in from `secrets.h`.
   - Text is entered with the keys: UP/DOWN change the character under the cursor (hold to go faster), LEFT/RIGHT move, MID deletes, SET keeps, BACK cancels.
   - **The built-in network is a permanent fallback**: if a saved network is unreachable for 2 minutes, the box also tries the one it was built with, taking turns, so a mistake can't strand it.
+  - **Everything else works without WiFi** - the panel, the display, RS485 and dispatch carry on while it's offline or retrying, and the network list still works, so new details can always be entered at the box.
 - **Connections**:
   - *Ethernet bridge* on/off - whether the W5500 runs at all.  Off: the inverter's LAN port sees no link, exactly as if nothing were plugged in.
   - *Inverter cloud* on/off (live) - with the bridge on, whether the inverter's traffic is routed on to the internet.  Off: it keeps its link, address and DNS but can't get out.  **Turning it off shows a warning** - a SMILE-B3 stops answering RS485 about 7 minutes after losing the internet (see [Power](#power)).

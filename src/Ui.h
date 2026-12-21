@@ -11,8 +11,11 @@ The screen turns off after the "Screen timeout" setting with no key presses.
 */
 #pragma once
 
+#include <stdint.h>
+
 namespace ui
 {
 	void begin(bool safeMode);
 	void loop();
+	uint32_t msSinceKey();		// Since the last key press (panel or web)
 }

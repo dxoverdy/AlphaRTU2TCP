@@ -2372,6 +2372,11 @@ namespace
 
 namespace ui
 {
+	uint32_t msSinceKey()
+	{
+		return millis() - lastActivity;
+	}
+
 	void begin(bool safeMode)
 	{
 		safe = safeMode;
