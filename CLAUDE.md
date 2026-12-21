@@ -43,7 +43,9 @@ the background a developer (or AI assistant) needs that the README doesn't cover
   fallback (taken in turns after 2 minutes down), so a bad entry can't strand the box.  Clear = back to
   DEVICE_NAME on the built-in network.  Live rename uses mdns_hostname_set (ending and restarting OTA's
   mDNS didn't announce the new name).  Tested: wrong password -> back in 29s; rename live and across a
-  restart; clear; scan.  Not yet tested: a saved network that disappears (the take-turns path).
+  restart; clear; scan.  Take-turns path tested 2026-12-21 with a phone hotspot (2.4GHz - iPhones need
+  Maximise Compatibility; its name has a curly apostrophe, so pick it from the scan): joined and saved, hotspot
+  off at 06:27:11, back on the built-in network at 06:29:14 with no restart.
   **Works without WiFi** (a temporary self-test, since removed, 2026-12-21): 20s offline on a network that
   doesn't exist - main loop ran 15,701 times, longest gap 260ms, RS485 kept reading, and a scan while
   offline found 5 networks in 2.8s (scanning needs the connection attempt stopped first - net::scan does
