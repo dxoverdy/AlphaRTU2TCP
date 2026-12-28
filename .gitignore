@@ -13,3 +13,4 @@ include/secrets.h
 
 # Local reference material (third-party images)
 prospective/
+.local
