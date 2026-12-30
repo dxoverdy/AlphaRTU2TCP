@@ -114,10 +114,10 @@ int main(int argc, char** argv)
 	// 2. Force charge
 	press(Key::set); snap("Dispatch");
 	press(Key::set); snap("Force charge: SET opens editor", 1400);
-	press(Key::up); snap("UP/DOWN change the power", 600);
-	presses(Key::up, 2); snap("UP/DOWN change the power", 900, "force-charge");
-	press(Key::right); snap("RIGHT: next field (hours)", 900);
-	press(Key::up); snap("02:00 -> 03:00", 900);
+	press(Key::right); snap("LEFT/RIGHT change the power", 600);
+	presses(Key::right, 2); snap("LEFT/RIGHT change the power", 900, "force-charge");
+	press(Key::down); snap("DOWN: next field (hours)", 900);
+	press(Key::right); snap("02:00 -> 03:00", 900);
 	press(Key::set); snap("SET: confirm before writing", 2200, "confirm");
 	pressShowingBusy(Key::set, "SET: one write to the inverter");
 	snap("Charging started", 2000);
@@ -136,8 +136,8 @@ int main(int argc, char** argv)
 	press(Key::down); press(Key::set); tick(300);
 	snap("Time of use, read from inverter", 2200, "time-of-use");
 	press(Key::down); press(Key::set); snap("Chg1 period editor", 1200);
-	press(Key::right); snap("RIGHT: start minutes", 700);
-	presses(Key::up, 5); snap("UP x5: 00:30 -> 00:35", 1100);
+	press(Key::down); snap("DOWN: start minutes", 700);
+	presses(Key::right, 5); snap("RIGHT x5: 00:30 -> 00:35", 1100);
 	press(Key::set); snap("SET keeps it (not written yet)", 1400);
 	presses(Key::up, 2); snap("Save changes: unsaved", 1400);
 	press(Key::set); snap("Confirm the write", 2000);
@@ -171,7 +171,7 @@ int main(int argc, char** argv)
 	press(Key::left);
 	press(Key::down); press(Key::set); snap("Connections", 1800);
 	press(Key::down); press(Key::set); snap("Inverter cloud", 900);
-	press(Key::down); snap("Choose Off...", 900);
+	press(Key::left); snap("Choose Off...", 900);
 	press(Key::set); snap("...and it warns you first", 2600, "connections-warning");
 	press(Key::back); press(Key::back); snap("BACK: nothing changed", 1000);
 	press(Key::left);
@@ -180,9 +180,9 @@ int main(int argc, char** argv)
 	presses(Key::down, 2); pressShowingBusy(Key::set, "Grid code");
 	snap("Grid code", 1400);
 	press(Key::set); snap("Pick a standard", 900);
-	press(Key::up); snap("Pick a standard", 700);
-	press(Key::up); snap("Pick a standard", 900);
-	press(Key::down); snap("G98: UK <=16A per phase", 900);
+	press(Key::right); snap("Pick a standard", 700);
+	press(Key::right); snap("Pick a standard", 900);
+	press(Key::left); snap("G98: UK <=16A per phase", 900);
 	press(Key::set); snap("Two warnings before any change", 2600, "grid-code-warning");
 	press(Key::back); press(Key::back); press(Key::left);
 

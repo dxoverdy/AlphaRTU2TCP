@@ -2296,10 +2296,12 @@ namespace
 		}
 
 		case Kind::edit:
-			if (e.key == Key::up) adjustFocused(+1, e.heldMs);
-			else if (e.key == Key::down) adjustFocused(-1, e.heldMs);
-			else if (e.key == Key::left) editor.focus = (editor.focus + editor.count - 1) % editor.count;
-			else if (e.key == Key::right) editor.focus = (editor.focus + 1) % editor.count;
+			// UP/DOWN move between the fields (as in a menu), LEFT/RIGHT change the one picked
+			// (hold to go faster).  Dan, 2026-12-30 (from SofarRTU2TCP): the other way round felt backwards.
+			if (e.key == Key::up) editor.focus = (editor.focus + editor.count - 1) % editor.count;
+			else if (e.key == Key::down) editor.focus = (editor.focus + 1) % editor.count;
+			else if (e.key == Key::right) adjustFocused(+1, e.heldMs);
+			else if (e.key == Key::left) adjustFocused(-1, e.heldMs);
 			else if (e.repeat) break;
 			else if (e.key == Key::back) pop();
 			else if (isSelect(e.key) && editor.done) editor.done();

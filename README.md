@@ -155,7 +155,7 @@ The panel is for **managing** the inverter, not just reading numbers.  The scree
 |---|---|
 | Status pages | LEFT / RIGHT: Overview, Network, System.  SET or MID: menu.  RST: screen off |
 | Menus | UP / DOWN: move.  SET, MID or RIGHT: open.  RST or LEFT: back one level |
-| Editing | UP / DOWN: change (hold to speed up, then in jumps of 10 and 100).  LEFT / RIGHT: next field.  SET or MID: accept.  RST: cancel |
+| Editing | UP / DOWN: next / previous field.  LEFT / RIGHT: change (hold to speed up, then in jumps of 10 and 100).  SET or MID: accept.  RST: cancel |
 | Confirm | SET or MID: go.  RST or LEFT: back |
 | Long pages | UP / DOWN: scroll.  SET: refresh or act (see the bottom line).  RST: back |
 
