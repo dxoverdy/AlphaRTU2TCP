@@ -56,7 +56,8 @@ const char* modbusResultShort(ModbusResult r)
 	return "?";
 }
 
-ModbusRtu::ModbusRtu() : _serial(RS485_UART_NUM), _minIntervalMs(RS485_MIN_COMMAND_INTERVAL_MS)
+ModbusRtu::ModbusRtu() : _serial(RS485_UART_NUM), _minIntervalMs(RS485_MIN_COMMAND_INTERVAL_MS),
+	_replyTimeoutMs(RS485_BYTE_TIMEOUT_MS)
 {
 }
 
@@ -145,7 +146,7 @@ bool ModbusRtu::waitForByte()
 	const uint32_t start = millis();
 	while (!_serial.available())
 	{
-		if (millis() - start >= RS485_BYTE_TIMEOUT_MS)
+		if (millis() - start >= _replyTimeoutMs)
 		{
 			return false;
 		}
